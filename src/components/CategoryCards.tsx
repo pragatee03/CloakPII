@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   CreditCard,
   FileBadge2,
@@ -29,6 +29,7 @@ const CATEGORY_ICONS: Record<PiiCategory, typeof Mail> = {
 function getValidationSummary(
   category: PiiCategory,
   analysis: AuthoritativeAnalysisResult | null,
+  aadhaarSummary: { checksumValid: number; formatOnly: number },
 ): string {
   if (!analysis) return 'Awaiting input';
   const count = analysis.stats.byCategory[category];
@@ -39,12 +40,7 @@ function getValidationSummary(
   }
 
   if (category === 'AADHAAR') {
-    const aadhaarEntities = analysis.detections.filter((d) => d.category === 'AADHAAR');
-    const checksumValid = aadhaarEntities.filter(
-      (d) => d.validationStatus === 'CHECKSUM_VALID',
-    ).length;
-    const formatOnly = aadhaarEntities.filter((d) => d.validationStatus === 'FORMAT_VALID').length;
-    return `${checksumValid} Verhoeff valid • ${formatOnly} format candidate`;
+    return `${aadhaarSummary.checksumValid} Verhoeff valid • ${aadhaarSummary.formatOnly} format candidate`;
   }
 
   if (category === 'CREDIT_CARD') {
@@ -63,6 +59,22 @@ export const CategoryCards = memo(function CategoryCards({
   activeFilter,
   onSelectFilter,
 }: CategoryCardsProps) {
+  const aadhaarSummary = useMemo(() => {
+    let checksumValid = 0;
+    let formatOnly = 0;
+    if (analysis && analysis.stats.byCategory.AADHAAR > 0) {
+      for (const det of analysis.detections) {
+        if (det.category === 'AADHAAR') {
+          if (det.validationStatus === 'CHECKSUM_VALID') {
+            checksumValid += 1;
+          } else if (det.validationStatus === 'FORMAT_VALID') {
+            formatOnly += 1;
+          }
+        }
+      }
+    }
+    return { checksumValid, formatOnly };
+  }, [analysis]);
   return (
     <section aria-labelledby="category-cards-heading">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -121,7 +133,7 @@ export const CategoryCards = memo(function CategoryCards({
                 <p className="text-2xl font-bold tabular-nums text-white">{count}</p>
                 <p className="mt-0.5 text-xs font-semibold text-slate-200">{meta.label}</p>
                 <p className="mt-1 text-[11px] leading-snug text-slate-400">
-                  {getValidationSummary(category, analysis)}
+                  {getValidationSummary(category, analysis, aadhaarSummary)}
                 </p>
               </div>
             </button>

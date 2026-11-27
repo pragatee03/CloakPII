@@ -7,11 +7,20 @@ export interface LuhnValidationResult {
   reason: string;
 }
 
+const LUHN_DIGITS_REGEX = /^\d{13,19}$/;
+const VISA_REGEX = /^4\d{12}(?:\d{3})?(?:\d{3})?$/;
+const MASTERCARD_LEGACY_REGEX = /^(?:5[1-5])\d{14}$/;
+const MASTERCARD_2SERIES_REGEX = /^(?:222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)\d{12}$/;
+const AMEX_REGEX = /^3[47]\d{13}$/;
+const RUPAY_REGEX = /^(?:60|6521|6522|81|82|508)\d+$/;
+const DISCOVER_REGEX = /^(?:6011|65|64[4-9])\d+$/;
+const DINERS_REGEX = /^(?:30[0-5]|36|38)\d{11}$/;
+
 /**
  * Computes whether a digit string satisfies the ISO/IEC 7812 Luhn mod-10 checksum.
  */
 export function passesLuhnChecksum(digits: string): boolean {
-  if (!/^\d{13,19}$/.test(digits)) {
+  if (!LUHN_DIGITS_REGEX.test(digits)) {
     return false;
   }
 
@@ -38,26 +47,25 @@ export function passesLuhnChecksum(digits: string): boolean {
  */
 export function inferCardNetwork(digits: string): string {
   const len = digits.length;
-  if (/^4\d{12}(?:\d{3})?(?:\d{3})?$/.test(digits)) {
+  if (VISA_REGEX.test(digits)) {
     return 'Visa';
   }
   if (
     len === 16 &&
-    (/^(?:5[1-5])\d{14}$/.test(digits) ||
-      /^(?:222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)\d{12}$/.test(digits))
+    (MASTERCARD_LEGACY_REGEX.test(digits) || MASTERCARD_2SERIES_REGEX.test(digits))
   ) {
     return 'Mastercard';
   }
-  if (len === 15 && /^3[47]\d{13}$/.test(digits)) {
+  if (len === 15 && AMEX_REGEX.test(digits)) {
     return 'American Express';
   }
-  if (len === 16 && /^(?:60|6521|6522|81|82|508)\d+$/.test(digits)) {
+  if (len === 16 && RUPAY_REGEX.test(digits)) {
     return 'RuPay';
   }
-  if (len === 16 && /^(?:6011|65|64[4-9])\d+$/.test(digits)) {
+  if (len === 16 && DISCOVER_REGEX.test(digits)) {
     return 'Discover';
   }
-  if (len === 14 && /^(?:30[0-5]|36|38)\d{11}$/.test(digits)) {
+  if (len === 14 && DINERS_REGEX.test(digits)) {
     return 'Diners Club';
   }
   return 'Unknown Network';

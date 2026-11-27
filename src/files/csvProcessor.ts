@@ -16,6 +16,7 @@ import type {
   DiffSegment,
   EnrichedDetection,
 } from '../types/workspace.js';
+import { createEmptyCategoryCounts } from '../utils/limits.js';
 import { buildLineIndex, offsetToLineColumn } from './txtProcessor.js';
 
 export class CsvParseError extends Error {
@@ -183,26 +184,30 @@ export function neutralizeCsvFormulaInjection(cellValue: string): {
   return { value: cellValue, escaped: false };
 }
 
-/**
- * Serializes a single CSV cell per RFC-4180 and returns exact character offset map
- * from cell-local indices to the serialized cell string.
- */
-function serializeCsvCellWithOffsets(cellValue: string): {
+const CSV_NEEDS_QUOTES_REGEX = /[",\r\n]/;
+const CSV_QUOTE_REGEX = /"/g;
+
+interface SerializedCsvCell {
   serialized: string;
-  localToSerializedStart: number[];
-  localToSerializedEnd: number[];
-} {
-  const needsQuotes = /[",\r\n]/.test(cellValue);
+  localToSerializedStart?: number[];
+  localToSerializedEnd?: number[];
+}
+
+/**
+ * Serializes a single CSV cell per RFC-4180 and optionally returns character offset maps
+ * from cell-local indices to the serialized cell string when quoting/escaping changes offsets.
+ */
+function serializeCsvCell(cellValue: string, computeOffsets: boolean): SerializedCsvCell {
+  if (!CSV_NEEDS_QUOTES_REGEX.test(cellValue)) {
+    return { serialized: cellValue };
+  }
+
+  if (!computeOffsets) {
+    return { serialized: `"${cellValue.replace(CSV_QUOTE_REGEX, '""')}"` };
+  }
+
   const localToSerializedStart = new Array<number>(cellValue.length);
   const localToSerializedEnd = new Array<number>(cellValue.length);
-
-  if (!needsQuotes) {
-    for (let i = 0; i < cellValue.length; i++) {
-      localToSerializedStart[i] = i;
-      localToSerializedEnd[i] = i + 1;
-    }
-    return { serialized: cellValue, localToSerializedStart, localToSerializedEnd };
-  }
 
   let out = '"';
   for (let i = 0; i < cellValue.length; i++) {
@@ -220,199 +225,212 @@ function serializeCsvCellWithOffsets(cellValue: string): {
   return { serialized: out, localToSerializedStart, localToSerializedEnd };
 }
 
+function buildDiffSegments(
+  text: string,
+  detections: readonly EnrichedDetection[],
+  useSanitizedOffsets: boolean,
+): DiffSegment[] {
+  const segments: DiffSegment[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < detections.length; i++) {
+    const det = detections[i]!;
+    const start = useSanitizedOffsets ? det.sanitizedStart : det.originalStart;
+    const end = useSanitizedOffsets ? det.sanitizedEnd : det.originalEnd;
+
+    if (start > cursor) {
+      segments.push({
+        type: 'text',
+        text: text.slice(cursor, start),
+      });
+    }
+    segments.push({
+      type: 'entity',
+      text: text.slice(start, end),
+      detectionId: det.id,
+      category: det.category,
+      validationStatus: det.validationStatus,
+      maskedPreview: det.maskedPreview,
+    });
+    cursor = end;
+  }
+
+  if (cursor < text.length) {
+    segments.push({
+      type: 'text',
+      text: text.slice(cursor),
+    });
+  }
+
+  return segments;
+}
+
+export interface CsvScannedEntity {
+  entity: PiiEntity;
+  occurrenceIndex: number;
+  maskedPreview: string;
+  originalStart: number;
+  originalEnd: number;
+  line: number;
+  column: number;
+}
+
+export interface CsvScannedCell {
+  row: number;
+  col: number;
+  entities: CsvScannedEntity[];
+}
+
 /**
- * Builds a single authoritative CSV analysis & sanitization result:
- * 1. Parses CSV into structured records and cells.
- * 2. Scans each cell independently using Stage 2 `detectPii`.
- * 3. Applies the chosen RedactionMode per cell + formula injection protection.
- * 4. Serializes both Original and Sanitized RFC-4180 views with synchronized Diff spans.
+ * Structured-cloneable CSV parse and PII detection cache so redaction mode changes
+ * do not re-parse RFC-4180 CSV or re-run PII regex scanners across every cell.
  */
-export function analyzeAndSanitizeCsv(
-  rawCsv: string,
-  mode: RedactionMode,
-  options: DetectionOptions & { pseudonymizer?: Pseudonymizer } = {},
-): AuthoritativeAnalysisResult {
+export interface CsvScanCache {
+  parsed: ParsedCsv;
+  originalDisplayText: string;
+  originalSegments: DiffSegment[];
+  entityCells: CsvScannedCell[];
+  discardedOverlaps: DiscardedOverlap[];
+  byCategory: Record<PiiCategory, number>;
+  byValidationStatus: Record<ValidationStatus, number>;
+  rejectedByCategory: Record<PiiCategory, number>;
+  totalMatches: number;
+  totalCharactersScanned: number;
+  anyTruncated: boolean;
+  scanDurationMs: number;
+}
+
+/**
+ * Stage 1 of the CSV pipeline: parses RFC-4180 records, scans each cell once with `detectPii`,
+ * and records authoritative Original display offsets and DiffSegments.
+ */
+export function scanCsvDocument(rawCsv: string, options: DetectionOptions = {}): CsvScanCache {
   const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const { pseudonymizer: existingPseudonymizer, ...detectionOptions } = options;
   const parsed = parseCsv(rawCsv);
-
-  const activePseudonymizer =
-    mode === 'PSEUDONYMIZE' ? (existingPseudonymizer ?? new Pseudonymizer()) : undefined;
-
   const headers = parsed.rows[0] ?? [];
-  const originalParts: string[] = [];
-  const sanitizedParts: string[] = [];
 
+  const originalParts: string[] = [];
   let origOffset = 0;
-  let sanOffset = 0;
   let occurrenceCounter = 0;
-  let formulaEscapedCount = 0;
+  let totalCharactersScanned = 0;
+  let anyTruncated = false;
 
   const allDiscardedOverlaps: DiscardedOverlap[] = [];
-  const byCategory: Record<PiiCategory, number> = {
-    EMAIL: 0,
-    PHONE_IN: 0,
-    IP_ADDRESS: 0,
-    PAN: 0,
-    AADHAAR: 0,
-    CREDIT_CARD: 0,
-  };
-  const rejectedByCategory: Record<PiiCategory, number> = {
-    EMAIL: 0,
-    PHONE_IN: 0,
-    IP_ADDRESS: 0,
-    PAN: 0,
-    AADHAAR: 0,
-    CREDIT_CARD: 0,
-  };
+  const byCategory = createEmptyCategoryCounts();
+  const rejectedByCategory = createEmptyCategoryCounts();
   const byValidationStatus: Record<ValidationStatus, number> = {
     CHECKSUM_VALID: 0,
     SYNTAX_VALID: 0,
     FORMAT_VALID: 0,
   };
 
-  let totalCharactersScanned = 0;
-  let anyTruncated = false;
-
-  interface TempDetection {
+  interface PendingScanEntity {
+    cellListIndex: number;
     entity: PiiEntity;
     occurrenceIndex: number;
     maskedPreview: string;
-    replacementText: string;
     originalStart: number;
     originalEnd: number;
-    sanitizedStart: number;
-    sanitizedEnd: number;
     row: number;
     col: number;
     header?: string;
   }
 
-  const collectedDetections: TempDetection[] = [];
+  const entityCells: CsvScannedCell[] = [];
+  const pendingEntities: PendingScanEntity[] = [];
 
   for (let rowIdx = 0; rowIdx < parsed.rows.length; rowIdx++) {
     const row = parsed.rows[rowIdx]!;
     if (rowIdx > 0) {
       originalParts.push(parsed.newlineStyle);
-      sanitizedParts.push(parsed.newlineStyle);
       origOffset += parsed.newlineStyle.length;
-      sanOffset += parsed.newlineStyle.length;
     }
 
     for (let colIdx = 0; colIdx < row.length; colIdx++) {
       if (colIdx > 0) {
         originalParts.push(',');
-        sanitizedParts.push(',');
         origOffset += 1;
-        sanOffset += 1;
       }
 
       const cellValue = row[colIdx]!;
       totalCharactersScanned += cellValue.length;
 
-      const cellDetection = detectPii(cellValue, detectionOptions);
+      const cellDetection = detectPii(cellValue, options);
       if (cellDetection.stats.truncated) {
         anyTruncated = true;
       }
-      allDiscardedOverlaps.push(...cellDetection.discardedOverlaps);
+      for (let i = 0; i < cellDetection.discardedOverlaps.length; i++) {
+        allDiscardedOverlaps.push(cellDetection.discardedOverlaps[i]!);
+      }
 
       for (const cat of Object.keys(rejectedByCategory) as PiiCategory[]) {
         rejectedByCategory[cat] += cellDetection.stats.rejectedByCategory[cat];
       }
 
-      // Build sanitized cell string & track entity-local replacement offsets
       const cellEntities = cellDetection.entities;
-      let sanCell = '';
-      let cursor = 0;
-      const cellEntityLocalSpans: Array<{
-        entity: PiiEntity;
-        replacementText: string;
-        sanCellStart: number;
-        sanCellEnd: number;
-      }> = [];
-
-      for (const entity of cellEntities) {
-        if (entity.start > cursor) {
-          sanCell += cellValue.slice(cursor, entity.start);
-        }
-        const replacementText = maskEntity(entity, mode, activePseudonymizer);
-        const sanCellStart = sanCell.length;
-        sanCell += replacementText;
-        const sanCellEnd = sanCell.length;
-
-        cellEntityLocalSpans.push({
-          entity,
-          replacementText,
-          sanCellStart,
-          sanCellEnd,
-        });
-        cursor = entity.end;
-      }
-      if (cursor < cellValue.length) {
-        sanCell += cellValue.slice(cursor);
-      }
-
-      // Formula injection protection on sanitized cell
-      const safeFormula = neutralizeCsvFormulaInjection(sanCell);
-      let formulaShift = 0;
-      if (safeFormula.escaped) {
-        formulaEscapedCount += 1;
-        formulaShift = 1; // Leading "'" shifted every character index by +1
-      }
-      const finalSanCell = safeFormula.value;
-
-      const origSerialized = serializeCsvCellWithOffsets(cellValue);
-      const sanSerialized = serializeCsvCellWithOffsets(finalSanCell);
-
+      const origSerialized = serializeCsvCell(cellValue, cellEntities.length > 0);
       const cellOrigBase = origOffset;
-      const cellSanBase = sanOffset;
 
       originalParts.push(origSerialized.serialized);
-      sanitizedParts.push(sanSerialized.serialized);
       origOffset += origSerialized.serialized.length;
-      sanOffset += sanSerialized.serialized.length;
 
-      for (const item of cellEntityLocalSpans) {
-        const { entity, replacementText, sanCellStart, sanCellEnd } = item;
-        const originalStart =
-          cellOrigBase + (origSerialized.localToSerializedStart[entity.start] ?? 0);
-        const originalEnd =
-          cellOrigBase + (origSerialized.localToSerializedEnd[entity.end - 1] ?? 0);
+      if (cellEntities.length > 0) {
+        const cellListIndex = entityCells.length;
+        entityCells.push({ row: rowIdx, col: colIdx, entities: [] });
 
-        const shiftedSanStart = sanCellStart + formulaShift;
-        const shiftedSanEnd = sanCellEnd + formulaShift;
-        const sanitizedStart =
-          cellSanBase + (sanSerialized.localToSerializedStart[shiftedSanStart] ?? 0);
-        const sanitizedEnd =
-          cellSanBase + (sanSerialized.localToSerializedEnd[shiftedSanEnd - 1] ?? 0);
+        for (let i = 0; i < cellEntities.length; i++) {
+          const entity = cellEntities[i]!;
+          const originalStart =
+            cellOrigBase +
+            (origSerialized.localToSerializedStart
+              ? (origSerialized.localToSerializedStart[entity.start] ?? 0)
+              : entity.start);
+          const originalEnd =
+            cellOrigBase +
+            (origSerialized.localToSerializedEnd
+              ? (origSerialized.localToSerializedEnd[entity.end - 1] ?? 0)
+              : entity.end);
 
-        byCategory[entity.category] += 1;
-        byValidationStatus[entity.validationStatus] += 1;
+          byCategory[entity.category] += 1;
+          byValidationStatus[entity.validationStatus] += 1;
 
-        collectedDetections.push({
-          entity,
-          occurrenceIndex: occurrenceCounter++,
-          maskedPreview: maskEntity(entity, 'PARTIAL_MASK'),
-          replacementText,
-          originalStart,
-          originalEnd,
-          sanitizedStart,
-          sanitizedEnd,
-          row: rowIdx + 1,
-          col: colIdx + 1,
-          header: headers[colIdx],
-        });
+          pendingEntities.push({
+            cellListIndex,
+            entity,
+            occurrenceIndex: occurrenceCounter++,
+            maskedPreview: maskEntity(entity, 'PARTIAL_MASK'),
+            originalStart,
+            originalEnd,
+            row: rowIdx,
+            col: colIdx,
+            header: headers[colIdx],
+          });
+        }
       }
     }
   }
 
   const originalDisplayText = originalParts.join('');
-  const sanitizedText = sanitizedParts.join('');
   const lineStarts = buildLineIndex(originalDisplayText);
+  const placeholderDetections: EnrichedDetection[] = new Array<EnrichedDetection>(
+    pendingEntities.length,
+  );
 
-  const detections: EnrichedDetection[] = collectedDetections.map((item) => {
+  for (let i = 0; i < pendingEntities.length; i++) {
+    const item = pendingEntities[i]!;
     const pos = offsetToLineColumn(lineStarts, item.originalStart);
-    return {
+    const scanned: CsvScannedEntity = {
+      entity: item.entity,
+      occurrenceIndex: item.occurrenceIndex,
+      maskedPreview: item.maskedPreview,
+      originalStart: item.originalStart,
+      originalEnd: item.originalEnd,
+      line: pos.line,
+      column: pos.column,
+    };
+    entityCells[item.cellListIndex]!.entities.push(scanned);
+
+    placeholderDetections[i] = {
       id: `csv-occ-${item.occurrenceIndex}`,
       occurrenceIndex: item.occurrenceIndex,
       category: item.entity.category,
@@ -423,86 +441,193 @@ export function analyzeAndSanitizeCsv(
       line: pos.line,
       column: pos.column,
       maskedPreview: item.maskedPreview,
-      replacementText: item.replacementText,
+      replacementText: item.maskedPreview,
       originalStart: item.originalStart,
       originalEnd: item.originalEnd,
-      sanitizedStart: item.sanitizedStart,
-      sanitizedEnd: item.sanitizedEnd,
+      sanitizedStart: item.originalStart,
+      sanitizedEnd: item.originalEnd,
       csvLocation: {
-        row: item.row,
-        col: item.col,
+        row: item.row + 1,
+        col: item.col + 1,
         header: item.header,
       },
     };
-  });
-
-  // Build synchronized Original & Sanitized DiffSegments from the authoritative offsets
-  const originalSegments: DiffSegment[] = [];
-  let origCursor = 0;
-  for (const det of detections) {
-    if (det.originalStart > origCursor) {
-      originalSegments.push({
-        type: 'text',
-        text: originalDisplayText.slice(origCursor, det.originalStart),
-      });
-    }
-    originalSegments.push({
-      type: 'entity',
-      text: originalDisplayText.slice(det.originalStart, det.originalEnd),
-      detectionId: det.id,
-      category: det.category,
-      validationStatus: det.validationStatus,
-      maskedPreview: det.maskedPreview,
-    });
-    origCursor = det.originalEnd;
-  }
-  if (origCursor < originalDisplayText.length) {
-    originalSegments.push({
-      type: 'text',
-      text: originalDisplayText.slice(origCursor),
-    });
   }
 
-  const sanitizedSegments: DiffSegment[] = [];
-  let sanCursor = 0;
-  for (const det of detections) {
-    if (det.sanitizedStart > sanCursor) {
-      sanitizedSegments.push({
-        type: 'text',
-        text: sanitizedText.slice(sanCursor, det.sanitizedStart),
-      });
-    }
-    sanitizedSegments.push({
-      type: 'entity',
-      text: sanitizedText.slice(det.sanitizedStart, det.sanitizedEnd),
-      detectionId: det.id,
-      category: det.category,
-      validationStatus: det.validationStatus,
-      maskedPreview: det.maskedPreview,
-    });
-    sanCursor = det.sanitizedEnd;
-  }
-  if (sanCursor < sanitizedText.length) {
-    sanitizedSegments.push({
-      type: 'text',
-      text: sanitizedText.slice(sanCursor),
-    });
-  }
-
+  const originalSegments = buildDiffSegments(originalDisplayText, placeholderDetections, false);
   const endTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const durationMs = Math.max(0, Number((endTime - startTime).toFixed(2)));
-  const rejectedCandidateCount = Object.values(rejectedByCategory).reduce((a, b) => a + b, 0);
+  const scanDurationMs = Math.max(0, Number((endTime - startTime).toFixed(2)));
+
+  return {
+    parsed,
+    originalDisplayText,
+    originalSegments,
+    entityCells,
+    discardedOverlaps: allDiscardedOverlaps,
+    byCategory,
+    byValidationStatus,
+    rejectedByCategory,
+    totalMatches: occurrenceCounter,
+    totalCharactersScanned,
+    anyTruncated,
+    scanDurationMs,
+  };
+}
+
+/**
+ * Stage 2 of the CSV pipeline: applies the chosen RedactionMode and formula injection protection
+ * using a cached `CsvScanCache` without re-parsing CSV or re-running PII scanners.
+ */
+export function buildCsvAuthoritativeResult(
+  cache: CsvScanCache,
+  mode: RedactionMode,
+  existingPseudonymizer?: Pseudonymizer,
+): AuthoritativeAnalysisResult {
+  const { parsed, entityCells } = cache;
+  const headers = parsed.rows[0] ?? [];
+  const activePseudonymizer =
+    mode === 'PSEUDONYMIZE' ? (existingPseudonymizer ?? new Pseudonymizer()) : undefined;
+
+  const sanitizedParts: string[] = [];
+  const detections = new Array<EnrichedDetection>(cache.totalMatches);
+  let sanOffset = 0;
+  let formulaEscapedCount = 0;
+  let nextEntityCellCursor = 0;
+  let nextEntityCell = entityCells[0];
+
+  for (let rowIdx = 0; rowIdx < parsed.rows.length; rowIdx++) {
+    const row = parsed.rows[rowIdx]!;
+    if (rowIdx > 0) {
+      sanitizedParts.push(parsed.newlineStyle);
+      sanOffset += parsed.newlineStyle.length;
+    }
+
+    for (let colIdx = 0; colIdx < row.length; colIdx++) {
+      if (colIdx > 0) {
+        sanitizedParts.push(',');
+        sanOffset += 1;
+      }
+
+      const cellValue = row[colIdx]!;
+
+      if (!nextEntityCell || nextEntityCell.row !== rowIdx || nextEntityCell.col !== colIdx) {
+        const safeFormula = neutralizeCsvFormulaInjection(cellValue);
+        if (safeFormula.escaped) {
+          formulaEscapedCount += 1;
+        }
+        const sanSerialized = serializeCsvCell(safeFormula.value, false);
+        sanitizedParts.push(sanSerialized.serialized);
+        sanOffset += sanSerialized.serialized.length;
+        continue;
+      }
+
+      const cellEntities = nextEntityCell.entities;
+      nextEntityCellCursor += 1;
+      nextEntityCell = entityCells[nextEntityCellCursor];
+
+      let sanCell = '';
+      let cursor = 0;
+      const cellEntitySpans = new Array<{
+        scanned: CsvScannedEntity;
+        replacementText: string;
+        sanCellStart: number;
+        sanCellEnd: number;
+      }>(cellEntities.length);
+
+      for (let i = 0; i < cellEntities.length; i++) {
+        const scanned = cellEntities[i]!;
+        const { entity } = scanned;
+        if (entity.start > cursor) {
+          sanCell += cellValue.slice(cursor, entity.start);
+        }
+        const replacementText = maskEntity(entity, mode, activePseudonymizer);
+        const sanCellStart = sanCell.length;
+        sanCell += replacementText;
+        const sanCellEnd = sanCell.length;
+
+        cellEntitySpans[i] = {
+          scanned,
+          replacementText,
+          sanCellStart,
+          sanCellEnd,
+        };
+        cursor = entity.end;
+      }
+      if (cursor < cellValue.length) {
+        sanCell += cellValue.slice(cursor);
+      }
+
+      const safeFormula = neutralizeCsvFormulaInjection(sanCell);
+      let formulaShift = 0;
+      if (safeFormula.escaped) {
+        formulaEscapedCount += 1;
+        formulaShift = 1;
+      }
+
+      const sanSerialized = serializeCsvCell(safeFormula.value, true);
+      const cellSanBase = sanOffset;
+      sanitizedParts.push(sanSerialized.serialized);
+      sanOffset += sanSerialized.serialized.length;
+
+      const header = headers[colIdx];
+      for (let i = 0; i < cellEntitySpans.length; i++) {
+        const item = cellEntitySpans[i]!;
+        const { scanned, replacementText, sanCellStart, sanCellEnd } = item;
+        const { entity } = scanned;
+
+        const shiftedSanStart = sanCellStart + formulaShift;
+        const shiftedSanEnd = sanCellEnd + formulaShift;
+        const sanitizedStart =
+          cellSanBase +
+          (sanSerialized.localToSerializedStart
+            ? (sanSerialized.localToSerializedStart[shiftedSanStart] ?? 0)
+            : shiftedSanStart);
+        const sanitizedEnd =
+          cellSanBase +
+          (sanSerialized.localToSerializedEnd
+            ? (sanSerialized.localToSerializedEnd[shiftedSanEnd - 1] ?? 0)
+            : shiftedSanEnd);
+
+        detections[scanned.occurrenceIndex] = {
+          id: `csv-occ-${scanned.occurrenceIndex}`,
+          occurrenceIndex: scanned.occurrenceIndex,
+          category: entity.category,
+          validationStatus: entity.validationStatus,
+          confidence: entity.confidence,
+          explanation: entity.explanation,
+          metadata: entity.metadata,
+          line: scanned.line,
+          column: scanned.column,
+          maskedPreview: scanned.maskedPreview,
+          replacementText,
+          originalStart: scanned.originalStart,
+          originalEnd: scanned.originalEnd,
+          sanitizedStart,
+          sanitizedEnd,
+          csvLocation: {
+            row: rowIdx + 1,
+            col: colIdx + 1,
+            header,
+          },
+        };
+      }
+    }
+  }
+
+  const sanitizedText = sanitizedParts.join('');
+  const sanitizedSegments = buildDiffSegments(sanitizedText, detections, true);
+  const rejectedCandidateCount = Object.values(cache.rejectedByCategory).reduce((a, b) => a + b, 0);
 
   const stats: DetectionStats = {
     totalMatches: detections.length,
-    byCategory,
-    byValidationStatus,
-    discardedOverlapCount: allDiscardedOverlaps.length,
+    byCategory: cache.byCategory,
+    byValidationStatus: cache.byValidationStatus,
+    discardedOverlapCount: cache.discardedOverlaps.length,
     rejectedCandidateCount,
-    rejectedByCategory,
-    inputLength: totalCharactersScanned,
-    truncated: anyTruncated,
-    durationMs,
+    rejectedByCategory: cache.rejectedByCategory,
+    inputLength: cache.totalCharactersScanned,
+    truncated: cache.anyTruncated,
+    durationMs: cache.scanDurationMs,
   };
 
   const csvSummary: CsvAnalysisSummary = {
@@ -518,14 +643,31 @@ export function analyzeAndSanitizeCsv(
   return {
     format: 'csv',
     mode,
-    originalDisplayText,
+    originalDisplayText: cache.originalDisplayText,
     sanitizedText,
     detections,
-    originalSegments,
+    originalSegments: cache.originalSegments,
     sanitizedSegments,
-    discardedOverlaps: allDiscardedOverlaps,
+    discardedOverlaps: cache.discardedOverlaps,
     stats,
     csvSummary,
     uniquePseudonymCounts: activePseudonymizer?.getSummaryCounts(),
   };
+}
+
+/**
+ * Builds a single authoritative CSV analysis & sanitization result:
+ * 1. Parses CSV into structured records and cells.
+ * 2. Scans each cell independently using Stage 2 `detectPii`.
+ * 3. Applies the chosen RedactionMode per cell + formula injection protection.
+ * 4. Serializes both Original and Sanitized RFC-4180 views with synchronized Diff spans.
+ */
+export function analyzeAndSanitizeCsv(
+  rawCsv: string,
+  mode: RedactionMode,
+  options: DetectionOptions & { pseudonymizer?: Pseudonymizer } = {},
+): AuthoritativeAnalysisResult {
+  const { pseudonymizer, ...detectionOptions } = options;
+  const cache = scanCsvDocument(rawCsv, detectionOptions);
+  return buildCsvAuthoritativeResult(cache, mode, pseudonymizer);
 }

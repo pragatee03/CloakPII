@@ -1,5 +1,5 @@
 import { Check, Copy, Download, FileSpreadsheet, FileText, Shield } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { RedactionMode } from '../types/pii.js';
 import type { AuthoritativeAnalysisResult } from '../types/workspace.js';
 import { REDACTION_MODE_OPTIONS } from '../utils/categoryMeta.js';
@@ -14,7 +14,7 @@ interface RedactionControlsProps {
   onDownloadAuditReport: () => void;
 }
 
-export function RedactionControls({
+export const RedactionControls = memo(function RedactionControls({
   redactionMode,
   analysis,
   onChangeMode,
@@ -161,4 +161,4 @@ export function RedactionControls({
       </section>
     </div>
   );
-}
+});

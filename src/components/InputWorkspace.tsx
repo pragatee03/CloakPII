@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { memo, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertTriangle,
   FileCode2,
@@ -65,7 +65,7 @@ const LIFECYCLE_BADGE: Record<
   },
 };
 
-export function InputWorkspace({
+export const InputWorkspace = memo(function InputWorkspace({
   rawText,
   documentMeta,
   lifecycleStatus,
@@ -82,7 +82,7 @@ export function InputWorkspace({
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   const charCount = rawText.length;
-  const wordCount = countWords(rawText);
+  const wordCount = useMemo(() => countWords(rawText), [rawText]);
   const statusInfo = LIFECYCLE_BADGE[lifecycleStatus];
 
   const handleFileSelection = (event: ChangeEvent<HTMLInputElement>) => {
@@ -349,4 +349,4 @@ export function InputWorkspace({
       </div>
     </section>
   );
-}
+});

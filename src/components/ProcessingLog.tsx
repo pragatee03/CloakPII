@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Activity, Trash2 } from 'lucide-react';
 import type { ProcessingLogEntry } from '../types/workspace.js';
 
@@ -18,7 +19,7 @@ const EVENT_BADGE: Record<ProcessingLogEntry['event'], string> = {
   ERROR: 'border-rose-500/40 bg-rose-950/60 text-rose-200',
 };
 
-export function ProcessingLog({ logs, onClearLogs }: ProcessingLogProps) {
+export const ProcessingLog = memo(function ProcessingLog({ logs, onClearLogs }: ProcessingLogProps) {
   return (
     <section
       aria-labelledby="processing-log-heading"
@@ -89,4 +90,4 @@ export function ProcessingLog({ logs, onClearLogs }: ProcessingLogProps) {
       )}
     </section>
   );
-}
+});

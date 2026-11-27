@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Eye, ShieldAlert } from 'lucide-react';
 import type { PiiCategory } from '../types/pii.js';
 import type {
@@ -31,51 +31,59 @@ export const AuditDashboard = memo(function AuditDashboard({
   }, [analysis, categoryFilter]);
 
   const stats = analysis?.stats;
-  const validatedCount = stats
-    ? stats.byValidationStatus.CHECKSUM_VALID + stats.byValidationStatus.SYNTAX_VALID
-    : 0;
-  const formatOnlyCount = stats ? stats.byValidationStatus.FORMAT_VALID : 0;
 
-  const filteredDetections =
-    analysis?.detections.filter(
-      (d) => categoryFilter === 'ALL' || d.category === categoryFilter,
-    ) ?? [];
-  const visibleDetections = filteredDetections.slice(0, visibleLimit);
+  const filteredDetections = useMemo(
+    () =>
+      analysis?.detections.filter(
+        (d) => categoryFilter === 'ALL' || d.category === categoryFilter,
+      ) ?? [],
+    [analysis, categoryFilter],
+  );
+  const visibleDetections = useMemo(
+    () => filteredDetections.slice(0, visibleLimit),
+    [filteredDetections, visibleLimit],
+  );
 
-  const metrics = [
-    {
-      label: 'Characters Scanned',
-      value: stats ? stats.inputLength.toLocaleString() : '0',
-    },
-    {
-      label: 'Detected Entities',
-      value: stats ? String(stats.totalMatches) : '0',
-    },
-    {
-      label: 'Validated (Checksum/Syntax)',
-      value: String(validatedCount),
-    },
-    {
-      label: 'Format Candidates (PAN / Aadhaar)',
-      value: String(formatOnlyCount),
-    },
-    {
-      label: 'Rejected Candidates',
-      value: stats ? String(stats.rejectedCandidateCount) : '0',
-    },
-    {
-      label: 'Total Redacted',
-      value: analysis ? String(analysis.detections.length) : '0',
-    },
-    {
-      label: 'Active Mode',
-      value: analysis ? analysis.mode.replace('_', ' ') : '—',
-    },
-    {
-      label: 'Duration / Status',
-      value: stats ? `${stats.durationMs} ms • ${lifecycleStatus}` : lifecycleStatus,
-    },
-  ];
+  const metrics = useMemo(() => {
+    const validatedCount = stats
+      ? stats.byValidationStatus.CHECKSUM_VALID + stats.byValidationStatus.SYNTAX_VALID
+      : 0;
+    const formatOnlyCount = stats ? stats.byValidationStatus.FORMAT_VALID : 0;
+    return [
+      {
+        label: 'Characters Scanned',
+        value: stats ? stats.inputLength.toLocaleString() : '0',
+      },
+      {
+        label: 'Detected Entities',
+        value: stats ? String(stats.totalMatches) : '0',
+      },
+      {
+        label: 'Validated (Checksum/Syntax)',
+        value: String(validatedCount),
+      },
+      {
+        label: 'Format Candidates (PAN / Aadhaar)',
+        value: String(formatOnlyCount),
+      },
+      {
+        label: 'Rejected Candidates',
+        value: stats ? String(stats.rejectedCandidateCount) : '0',
+      },
+      {
+        label: 'Total Redacted',
+        value: analysis ? String(analysis.detections.length) : '0',
+      },
+      {
+        label: 'Active Mode',
+        value: analysis ? analysis.mode.replace('_', ' ') : '—',
+      },
+      {
+        label: 'Duration / Status',
+        value: stats ? `${stats.durationMs} ms • ${lifecycleStatus}` : lifecycleStatus,
+      },
+    ];
+  }, [analysis, lifecycleStatus, stats]);
 
   return (
     <section

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  analyzeAndSanitizeDocument,
-  buildTxtAuthoritativeResult,
-} from '../analysis/analyzer.js';
+import { buildTxtAuthoritativeResult } from '../analysis/analyzer.js';
 import { detectPii } from '../detection/detectors.js';
 import type { WorkerScanRequest, WorkerScanResponse } from '../detection/piiWorker.js';
-import { analyzeAndSanitizeCsv } from '../files/csvProcessor.js';
+import {
+  buildCsvAuthoritativeResult,
+  scanCsvDocument,
+  type CsvScanCache,
+} from '../files/csvProcessor.js';
 import {
   buildAggregateAuditReport,
   buildSafeExportFilename,
@@ -21,6 +22,7 @@ import type {
   LoadedDocumentMeta,
   ProcessingLogEntry,
 } from '../types/workspace.js';
+import { computeUtf8ByteLength } from '../utils/limits.js';
 import { SYNTHETIC_SAMPLE_FILENAME, SYNTHETIC_SAMPLE_TEXT } from '../utils/sampleData.js';
 
 const WORKER_THRESHOLD_CHARS = 25_000;
@@ -62,9 +64,15 @@ export function usePrivacyGuard() {
 
   const pseudonymizerRef = useRef<Pseudonymizer>(new Pseudonymizer());
   const cachedTxtDetectionRef = useRef<{ text: string; detection: DetectionResult } | null>(null);
+  const cachedCsvScanRef = useRef<{ text: string; scanCache: CsvScanCache } | null>(null);
   const requestIdRef = useRef<number>(0);
   const debounceTimerRef = useRef<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const workerJobRef = useRef<{
+    requestId: number;
+    text: string;
+    fallbackSync: () => void;
+  } | null>(null);
   const redactionModeRef = useRef<RedactionMode>(redactionMode);
   redactionModeRef.current = redactionMode;
 
@@ -90,37 +98,12 @@ export function usePrivacyGuard() {
 
   const cancelPendingAsync = useCallback(() => {
     requestIdRef.current += 1;
+    workerJobRef.current = null;
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
   }, []);
-
-  const getOrCreateWorker = useCallback((): Worker | null => {
-    if (typeof Worker === 'undefined') {
-      return null;
-    }
-    if (!workerRef.current) {
-      try {
-        workerRef.current = new Worker(new URL('../detection/piiWorker.ts', import.meta.url), {
-          type: 'module',
-        });
-      } catch {
-        return null;
-      }
-    }
-    return workerRef.current;
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      cancelPendingAsync();
-      if (workerRef.current) {
-        workerRef.current.terminate();
-        workerRef.current = null;
-      }
-    };
-  }, [cancelPendingAsync]);
 
   const commitAuthoritativeResult = useCallback(
     (result: AuthoritativeAnalysisResult, logPipeline: boolean) => {
@@ -157,12 +140,99 @@ export function usePrivacyGuard() {
     [appendLog],
   );
 
+  const getOrCreateWorker = useCallback((): Worker | null => {
+    if (typeof Worker === 'undefined') {
+      return null;
+    }
+    if (!workerRef.current) {
+      try {
+        const worker = new Worker(new URL('../detection/piiWorker.ts', import.meta.url), {
+          type: 'module',
+        });
+
+        worker.onmessage = (event: MessageEvent<WorkerScanResponse>) => {
+          const job = workerJobRef.current;
+          if (!job || event.data.requestId !== job.requestId) return;
+          workerJobRef.current = null;
+
+          if (job.requestId !== requestIdRef.current) return;
+
+          if (event.data.error) {
+            cachedTxtDetectionRef.current = null;
+            cachedCsvScanRef.current = null;
+            setAnalysis(null);
+            setLifecycleStatus('ERROR');
+            setErrorMessage(event.data.error);
+            appendLog('ERROR', event.data.error);
+            setAnnouncement(`Error: ${event.data.error}`);
+            return;
+          }
+
+          if (event.data.kind === 'TXT' && event.data.result) {
+            cachedCsvScanRef.current = null;
+            cachedTxtDetectionRef.current = { text: job.text, detection: event.data.result };
+            const result = buildTxtAuthoritativeResult(
+              job.text,
+              redactionModeRef.current,
+              event.data.result,
+              pseudonymizerRef.current,
+            );
+            commitAuthoritativeResult(result, true);
+            return;
+          }
+
+          if (event.data.kind === 'CSV' && event.data.csvCache) {
+            cachedTxtDetectionRef.current = null;
+            cachedCsvScanRef.current = { text: job.text, scanCache: event.data.csvCache };
+            const result = buildCsvAuthoritativeResult(
+              event.data.csvCache,
+              redactionModeRef.current,
+              pseudonymizerRef.current,
+            );
+            commitAuthoritativeResult(result, true);
+            return;
+          }
+
+          const fallbackMsg = 'Web Worker scan returned an empty payload.';
+          setAnalysis(null);
+          setLifecycleStatus('ERROR');
+          setErrorMessage(fallbackMsg);
+          appendLog('ERROR', fallbackMsg);
+        };
+
+        worker.onerror = () => {
+          const job = workerJobRef.current;
+          workerJobRef.current = null;
+          if (job && job.requestId === requestIdRef.current) {
+            job.fallbackSync();
+          }
+        };
+
+        workerRef.current = worker;
+      } catch {
+        return null;
+      }
+    }
+    return workerRef.current;
+  }, [appendLog, commitAuthoritativeResult]);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingAsync();
+      if (workerRef.current) {
+        workerRef.current.terminate();
+        workerRef.current = null;
+      }
+    };
+  }, [cancelPendingAsync]);
+
   const runAnalysis = useCallback(
     (text: string, format: DocumentFormat, mode: RedactionMode, forceSync = false) => {
       cancelPendingAsync();
 
       if (text.trim().length === 0) {
         cachedTxtDetectionRef.current = null;
+        cachedCsvScanRef.current = null;
         setAnalysis(null);
         setSelectedDetectionId(null);
         setErrorMessage(null);
@@ -181,6 +251,7 @@ export function usePrivacyGuard() {
         if (activeRequestId !== requestIdRef.current) return;
         try {
           if (format === 'txt') {
+            cachedCsvScanRef.current = null;
             const detection = detectPii(text);
             if (activeRequestId !== requestIdRef.current) return;
             cachedTxtDetectionRef.current = { text, detection };
@@ -193,16 +264,17 @@ export function usePrivacyGuard() {
             commitAuthoritativeResult(result, true);
           } else {
             cachedTxtDetectionRef.current = null;
-            const result = analyzeAndSanitizeCsv(text, mode, {
-              pseudonymizer: pseudonymizerRef.current,
-            });
+            const scanCache = scanCsvDocument(text);
             if (activeRequestId !== requestIdRef.current) return;
+            cachedCsvScanRef.current = { text, scanCache };
+            const result = buildCsvAuthoritativeResult(scanCache, mode, pseudonymizerRef.current);
             commitAuthoritativeResult(result, true);
           }
         } catch (err) {
           if (activeRequestId !== requestIdRef.current) return;
           const message = err instanceof Error ? err.message : 'Document analysis failed.';
           cachedTxtDetectionRef.current = null;
+          cachedCsvScanRef.current = null;
           setAnalysis(null);
           setLifecycleStatus('ERROR');
           setErrorMessage(message);
@@ -211,44 +283,20 @@ export function usePrivacyGuard() {
         }
       };
 
-      // Use Web Worker for large TXT documents when Worker API is available
-      if (!forceSync && format === 'txt' && text.length >= WORKER_THRESHOLD_CHARS) {
+      // Use Web Worker for large TXT or CSV documents when Worker API is available
+      if (!forceSync && text.length >= WORKER_THRESHOLD_CHARS) {
         const worker = getOrCreateWorker();
         if (worker) {
-          const handleMessage = (event: MessageEvent<WorkerScanResponse>) => {
-            if (event.data.requestId !== activeRequestId) return;
-            worker.removeEventListener('message', handleMessage);
-            worker.removeEventListener('error', handleError);
-
-            if (activeRequestId !== requestIdRef.current) return;
-            if (event.data.error || !event.data.result) {
-              const msg = event.data.error ?? 'Web Worker scan failed.';
-              setAnalysis(null);
-              setLifecycleStatus('ERROR');
-              setErrorMessage(msg);
-              appendLog('ERROR', msg);
-              return;
-            }
-
-            cachedTxtDetectionRef.current = { text, detection: event.data.result };
-            const result = buildTxtAuthoritativeResult(
-              text,
-              redactionModeRef.current,
-              event.data.result,
-              pseudonymizerRef.current,
-            );
-            commitAuthoritativeResult(result, true);
+          workerJobRef.current = {
+            requestId: activeRequestId,
+            text,
+            fallbackSync: executeSync,
           };
-
-          const handleError = () => {
-            worker.removeEventListener('message', handleMessage);
-            worker.removeEventListener('error', handleError);
-            executeSync();
+          const payload: WorkerScanRequest = {
+            requestId: activeRequestId,
+            kind: format === 'csv' ? 'CSV' : 'TXT',
+            text,
           };
-
-          worker.addEventListener('message', handleMessage);
-          worker.addEventListener('error', handleError);
-          const payload: WorkerScanRequest = { requestId: activeRequestId, text };
           worker.postMessage(payload);
           return;
         }
@@ -263,7 +311,7 @@ export function usePrivacyGuard() {
     (nextText: string) => {
       setRawText(nextText);
       setNotice(null);
-      const byteSize = new TextEncoder().encode(nextText).length;
+      const byteSize = computeUtf8ByteLength(nextText);
       const nextMeta: LoadedDocumentMeta = {
         ...documentMeta,
         sizeBytes: byteSize,
@@ -274,6 +322,7 @@ export function usePrivacyGuard() {
       if (nextText.trim().length === 0) {
         cancelPendingAsync();
         cachedTxtDetectionRef.current = null;
+        cachedCsvScanRef.current = null;
         setAnalysis(null);
         setSelectedDetectionId(null);
         setErrorMessage(null);
@@ -294,6 +343,7 @@ export function usePrivacyGuard() {
     cancelPendingAsync();
     pseudonymizerRef.current.reset();
     cachedTxtDetectionRef.current = null;
+    cachedCsvScanRef.current = null;
     setSelectedDetectionId(null);
     setCategoryFilter('ALL');
     setNotice({
@@ -301,7 +351,7 @@ export function usePrivacyGuard() {
       message: 'Loaded synthetic fictional sample document. Session pseudonym mappings reset.',
     });
 
-    const sizeBytes = new TextEncoder().encode(SYNTHETIC_SAMPLE_TEXT).length;
+    const sizeBytes = computeUtf8ByteLength(SYNTHETIC_SAMPLE_TEXT);
     const sampleMeta: LoadedDocumentMeta = {
       filename: SYNTHETIC_SAMPLE_FILENAME,
       sizeBytes,
@@ -323,14 +373,19 @@ export function usePrivacyGuard() {
   const loadUploadedFile = useCallback(
     async (file: File) => {
       cancelPendingAsync();
+      const uploadRequestId = requestIdRef.current;
       setLifecycleStatus('LOADING');
       setErrorMessage(null);
       setNotice(null);
 
       try {
         const validated = await validateAndReadUploadedFile(file);
+        if (uploadRequestId !== requestIdRef.current) {
+          return;
+        }
         pseudonymizerRef.current.reset();
         cachedTxtDetectionRef.current = null;
+        cachedCsvScanRef.current = null;
         setSelectedDetectionId(null);
         setCategoryFilter('ALL');
         setRawText(validated.text);
@@ -340,12 +395,15 @@ export function usePrivacyGuard() {
           bytes: validated.meta.sizeBytes,
         });
 
-        runAnalysis(validated.text, validated.meta.format, redactionModeRef.current, true);
+        runAnalysis(validated.text, validated.meta.format, redactionModeRef.current, false);
         setNotice({
           type: 'success',
           message: `Loaded "${validated.meta.filename}" (${validated.meta.format.toUpperCase()}) locally.`,
         });
       } catch (err) {
+        if (uploadRequestId !== requestIdRef.current) {
+          return;
+        }
         const message = err instanceof Error ? err.message : 'Unable to read uploaded file.';
         setLifecycleStatus('ERROR');
         setErrorMessage(message);
@@ -382,15 +440,22 @@ export function usePrivacyGuard() {
           appendLog('SANITIZATION_COMPLETED', `Regenerated sanitized view (${nextMode}).`, {
             redacted: regenerated.detections.length,
           });
-        } else {
-          const regenerated = analyzeAndSanitizeDocument(rawText, documentMeta.format, nextMode, {
-            pseudonymizer: pseudonymizerRef.current,
-          });
+        } else if (
+          documentMeta.format === 'csv' &&
+          cachedCsvScanRef.current?.text === rawText
+        ) {
+          const regenerated = buildCsvAuthoritativeResult(
+            cachedCsvScanRef.current.scanCache,
+            nextMode,
+            pseudonymizerRef.current,
+          );
           setAnalysis(regenerated);
           setLifecycleStatus('SANITIZED');
           appendLog('SANITIZATION_COMPLETED', `Regenerated sanitized view (${nextMode}).`, {
             redacted: regenerated.detections.length,
           });
+        } else {
+          runAnalysis(rawText, documentMeta.format, nextMode, true);
         }
         setAnnouncement(`Redaction mode updated to ${nextMode.replace('_', ' ').toLowerCase()}.`);
       } catch (err) {
@@ -399,7 +464,7 @@ export function usePrivacyGuard() {
         setErrorMessage(message);
       }
     },
-    [appendLog, documentMeta.format, rawText],
+    [appendLog, documentMeta.format, rawText, runAnalysis],
   );
 
   const changeDocumentFormat = useCallback(
@@ -417,6 +482,7 @@ export function usePrivacyGuard() {
     cancelPendingAsync();
     pseudonymizerRef.current.reset();
     cachedTxtDetectionRef.current = null;
+    cachedCsvScanRef.current = null;
     setRawText('');
     setDocumentMeta(DEFAULT_META);
     setAnalysis(null);
@@ -446,6 +512,16 @@ export function usePrivacyGuard() {
           rawText,
           'PSEUDONYMIZE',
           cachedTxtDetectionRef.current.detection,
+          pseudonymizerRef.current,
+        );
+        setAnalysis(regenerated);
+      } else if (
+        documentMeta.format === 'csv' &&
+        cachedCsvScanRef.current?.text === rawText
+      ) {
+        const regenerated = buildCsvAuthoritativeResult(
+          cachedCsvScanRef.current.scanCache,
+          'PSEUDONYMIZE',
           pseudonymizerRef.current,
         );
         setAnalysis(regenerated);
@@ -537,6 +613,14 @@ export function usePrivacyGuard() {
     }
   }, [analysis, appendLog, documentMeta, lifecycleStatus]);
 
+  const downloadTxt = useCallback(() => {
+    downloadSanitizedFile('txt');
+  }, [downloadSanitizedFile]);
+
+  const downloadCsv = useCallback(() => {
+    downloadSanitizedFile('csv');
+  }, [downloadSanitizedFile]);
+
   return {
     rawText,
     documentMeta,
@@ -562,6 +646,8 @@ export function usePrivacyGuard() {
     clearLogs,
     copySanitizedToClipboard,
     downloadSanitizedFile,
+    downloadTxt,
+    downloadCsv,
     downloadAuditReport,
   };
 }

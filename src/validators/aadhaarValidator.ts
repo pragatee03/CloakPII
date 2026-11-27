@@ -55,11 +55,14 @@ export function passesVerhoeffChecksum(digits: string): boolean {
   return checksum === 0;
 }
 
+const ASCII_DIGITS_REGEX = /^\d+$/;
+const AADHAAR_GROUPING_REGEX = /^(?:\d{12}|\d{4}[ -]\d{4}[ -]\d{4})$/;
+
 /**
  * Computes the Verhoeff check digit for an 11-digit payload (useful for testing/verification).
  */
 export function computeVerhoeffCheckDigit(payloadDigits: string): number {
-  if (!/^\d+$/.test(payloadDigits) || payloadDigits.length === 0) {
+  if (!ASCII_DIGITS_REGEX.test(payloadDigits) || payloadDigits.length === 0) {
     throw new Error('Verhoeff payload must consist solely of ASCII digits.');
   }
 
@@ -100,7 +103,7 @@ function hasRepeatedDigitPattern(digits: string): boolean {
 export function validateAadhaarCandidate(rawValue: string): AadhaarValidationResult {
   // Accept only 12 continuous digits or 4-4-4 space/hyphen grouped digits
   const trimmed = rawValue.trim();
-  const isAcceptedGrouping = /^(?:\d{12}|\d{4}[ -]\d{4}[ -]\d{4})$/.test(trimmed);
+  const isAcceptedGrouping = AADHAAR_GROUPING_REGEX.test(trimmed);
   const digits = extractDigits(trimmed);
 
   if (!isAcceptedGrouping || digits.length !== 12) {

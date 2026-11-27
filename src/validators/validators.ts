@@ -32,16 +32,17 @@ export interface SimpleValidationResult {
  */
 export const PAN_ENTITY_HOLDERS = new Set(['A', 'B', 'C', 'F', 'G', 'H', 'J', 'L', 'P', 'T']);
 
+const EMAIL_LOCAL_REGEX = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+$/;
+const EMAIL_LABEL_REGEX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+const EMAIL_TLD_REGEX = /^(?:[A-Za-z]{2,24}|xn--[A-Za-z0-9]{2,59})$/i;
+const PHONE_PLUS_91_COMPACT_REGEX = /^\+?91\b|^\(\+91\)/;
+const PHONE_PLUS_91_SPACE_REGEX = /^\+\s*91/;
+const PHONE_SEPARATORS_SPACE_REGEX = /[\s()-]/g;
+const PHONE_SEPARATORS_STRIP_REGEX = /[()\s-]/g;
+const PAN_STRUCTURE_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
 /**
- * Validates Indian PAN structural pattern:
- * - First 3 characters: [A-Z]
- * - 4th character: Entity holder code in {A, B, C, F, G, H, J, L, P, T}
- * - 5th character: [A-Z] (last name / surname initial)
- * - Next 4 characters: [0-9]{4}
- * - Final character: [A-Z] (check letter)
- *
- * Notice: Format validation establishes mathematical structural plausibility only
- * and does not claim to verify a genuinely issued or active PAN identity.
+ * Validates email local-part, domain labels, and TLD syntax against RFC-inspired bounds.
  */
 export function validateEmail(rawValue: string): SimpleValidationResult {
   if (rawValue.length < 5 || rawValue.length > 254) {
@@ -60,7 +61,7 @@ export function validateEmail(rawValue: string): SimpleValidationResult {
     return { isValid: false, normalized: rawValue.toLowerCase(), reason: 'Malformed email local part.' };
   }
 
-  if (!/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+$/.test(local)) {
+  if (!EMAIL_LOCAL_REGEX.test(local)) {
     return { isValid: false, normalized: rawValue.toLowerCase(), reason: 'Invalid characters in email local part.' };
   }
 
@@ -73,15 +74,14 @@ export function validateEmail(rawValue: string): SimpleValidationResult {
     return { isValid: false, normalized: rawValue.toLowerCase(), reason: 'Email domain must include a top-level domain.' };
   }
 
-  const labelRegex = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
   for (const label of labels) {
-    if (!labelRegex.test(label)) {
+    if (!EMAIL_LABEL_REGEX.test(label)) {
       return { isValid: false, normalized: rawValue.toLowerCase(), reason: `Invalid domain label "${label}".` };
     }
   }
 
   const tld = labels[labels.length - 1]!;
-  if (!/^(?:[A-Za-z]{2,24}|xn--[A-Za-z0-9]{2,59})$/i.test(tld)) {
+  if (!EMAIL_TLD_REGEX.test(tld)) {
     return { isValid: false, normalized: rawValue.toLowerCase(), reason: `Invalid top-level domain "${tld}".` };
   }
 
@@ -103,9 +103,13 @@ export function validateIndianPhone(rawValue: string): SimpleValidationResult {
   }
 
   // Reject unexpected prefixes (e.g., +1, +44) or excessive digits
-  if (trimmed.startsWith('+') && !/^\+?91\b|^\(\+91\)/.test(trimmed.replace(/[\s()-]/g, ' ').trim()) && !/^\+\s*91/.test(trimmed)) {
+  if (
+    trimmed.startsWith('+') &&
+    !PHONE_PLUS_91_COMPACT_REGEX.test(trimmed.replace(PHONE_SEPARATORS_SPACE_REGEX, ' ').trim()) &&
+    !PHONE_PLUS_91_SPACE_REGEX.test(trimmed)
+  ) {
     // Allow "(+91)" or "+91" explicitly; reject other country codes
-    const compact = trimmed.replace(/[()\s-]/g, '');
+    const compact = trimmed.replace(PHONE_SEPARATORS_STRIP_REGEX, '');
     if (!compact.startsWith('+91')) {
       return { isValid: false, normalized: '', reason: 'Non-Indian country calling code.' };
     }
@@ -145,10 +149,18 @@ export function validateIndianPhone(rawValue: string): SimpleValidationResult {
 }
 
 /**
- * Validates Indian PAN structure: 5 uppercase letters, 4 digits, 1 uppercase letter (e.g., ABCDE1234F).
+ * Validates Indian PAN structural pattern:
+ * - First 3 characters: [A-Z]
+ * - 4th character: Entity holder code in {A, B, C, F, G, H, J, L, P, T}
+ * - 5th character: [A-Z] (last name / surname initial)
+ * - Next 4 characters: [0-9]{4}
+ * - Final character: [A-Z] (check letter)
+ *
+ * Notice: Format validation establishes mathematical structural plausibility only
+ * and does not claim to verify a genuinely issued or active PAN identity.
  */
 export function validateIndianPan(rawValue: string): SimpleValidationResult {
-  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(rawValue)) {
+  if (!PAN_STRUCTURE_REGEX.test(rawValue)) {
     return {
       isValid: false,
       normalized: rawValue.toUpperCase(),

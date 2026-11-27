@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AuditDashboard } from './components/AuditDashboard.js';
 import { CategoryCards } from './components/CategoryCards.js';
@@ -17,6 +17,15 @@ const InfoViews = lazy(() =>
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('workspace');
   const pg = usePrivacyGuard();
+  const { setNotice } = pg;
+
+  const handleReturnToWorkspace = useCallback(() => {
+    setActiveTab('workspace');
+  }, []);
+
+  const handleDismissNotice = useCallback(() => {
+    setNotice(null);
+  }, [setNotice]);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#060b14] text-slate-100">
@@ -65,7 +74,7 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => pg.setNotice(null)}
+                onClick={handleDismissNotice}
                 aria-label="Dismiss notification"
                 className="rounded p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
               >
@@ -82,7 +91,7 @@ export function App() {
                 </div>
               }
             >
-              <InfoViews tab={activeTab} onReturnToWorkspace={() => setActiveTab('workspace')} />
+              <InfoViews tab={activeTab} onReturnToWorkspace={handleReturnToWorkspace} />
             </Suspense>
           ) : (
             <>
@@ -104,8 +113,8 @@ export function App() {
                 analysis={pg.analysis}
                 onChangeMode={pg.changeRedactionMode}
                 onCopySanitized={pg.copySanitizedToClipboard}
-                onDownloadTxt={() => pg.downloadSanitizedFile('txt')}
-                onDownloadCsv={() => pg.downloadSanitizedFile('csv')}
+                onDownloadTxt={pg.downloadTxt}
+                onDownloadCsv={pg.downloadCsv}
                 onDownloadAuditReport={pg.downloadAuditReport}
               />
 

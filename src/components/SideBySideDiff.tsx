@@ -1,6 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Info, Link2 } from 'lucide-react';
-import type { AuthoritativeAnalysisResult, DiffSegment } from '../types/workspace.js';
+import type {
+  AuthoritativeAnalysisResult,
+  DiffSegment,
+  EnrichedDetection,
+} from '../types/workspace.js';
 import { CATEGORY_META } from '../utils/categoryMeta.js';
 
 interface SideBySideDiffProps {
@@ -86,8 +90,17 @@ export const SideBySideDiff = memo(function SideBySideDiff({
     });
   };
 
+  const detectionById = useMemo(() => {
+    if (!analysis) return null;
+    const map = new Map<string, EnrichedDetection>();
+    for (const det of analysis.detections) {
+      map.set(det.id, det);
+    }
+    return map;
+  }, [analysis]);
+
   const selectedDetection =
-    analysis?.detections.find((d) => d.id === selectedDetectionId) ?? null;
+    selectedDetectionId && detectionById ? (detectionById.get(selectedDetectionId) ?? null) : null;
 
   const { origPreview, sanPreview, previewTruncated } = useMemo(() => {
     if (!analysis) {

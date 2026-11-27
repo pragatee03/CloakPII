@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { ShieldCheck, Lock, HelpCircle, Cpu, Layers } from 'lucide-react';
 
 export type ActiveNavTab = 'workspace' | 'how-it-works' | 'privacy' | 'help';
@@ -18,7 +19,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: 'help', label: 'Help & Docs', icon: HelpCircle },
 ];
 
-export function Header({ activeTab, onSelectTab }: HeaderProps) {
+export const Header = memo(function Header({ activeTab, onSelectTab }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#070d19]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -73,4 +74,4 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
       </div>
     </header>
   );
-}
+});

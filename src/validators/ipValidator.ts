@@ -7,6 +7,9 @@ export interface IpValidationResult {
   reason: string;
 }
 
+const IPV4_OCTET_REGEX = /^(?:0|[1-9]\d{0,2})$/;
+const IPV6_HEX_GROUP_REGEX = /^[0-9a-fA-F]{1,4}$/;
+
 /**
  * Validates a dotted-quad IPv4 address (each octet 0–255, no leading zeros unless "0").
  */
@@ -22,7 +25,7 @@ export function validateIPv4(rawValue: string): IpValidationResult {
 
   const octets: number[] = [];
   for (const part of parts) {
-    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) {
+    if (!IPV4_OCTET_REGEX.test(part)) {
       return {
         isValid: false,
         normalized: rawValue,
@@ -119,9 +122,8 @@ export function validateIPv6(rawValue: string): IpValidationResult {
     tailTarget.pop();
   }
 
-  const hexGroupRegex = /^[0-9a-fA-F]{1,4}$/;
   for (const group of leftGroups) {
-    if (!hexGroupRegex.test(group)) {
+    if (!IPV6_HEX_GROUP_REGEX.test(group)) {
       return {
         isValid: false,
         normalized: rawValue,
@@ -130,7 +132,7 @@ export function validateIPv6(rawValue: string): IpValidationResult {
     }
   }
   for (const group of rightGroups) {
-    if (!hexGroupRegex.test(group)) {
+    if (!IPV6_HEX_GROUP_REGEX.test(group)) {
       return {
         isValid: false,
         normalized: rawValue,
