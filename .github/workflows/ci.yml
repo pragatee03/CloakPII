@@ -1,4 +1,4 @@
-name: PrivacyGuard CI
+name: Cloak-PII CI
 
 on:
   push:

@@ -16,7 +16,7 @@ function readBlobText(blob: Blob): Promise<string> {
   });
 }
 
-describe('PrivacyGuard Acceptance Tests (Tests 1–10)', () => {
+describe('Cloak-PII Acceptance Tests (Tests 1–10)', () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
   let capturedBlobs: Blob[] = [];
@@ -29,7 +29,7 @@ describe('PrivacyGuard Acceptance Tests (Tests 1–10)', () => {
       if (blob instanceof Blob) {
         capturedBlobs.push(blob);
       }
-      return 'blob:privacyguard-test';
+      return 'blob:cloak-pii-test';
     });
     URL.revokeObjectURL = revokeSpy;
 
@@ -173,7 +173,7 @@ describe('PrivacyGuard Acceptance Tests (Tests 1–10)', () => {
 
     await user.click(screen.getByRole('button', { name: /How It Works/i }));
     expect(
-      await screen.findByRole('heading', { name: /How PrivacyGuard Works/i }),
+      await screen.findByRole('heading', { name: /How Cloak-PII Works/i }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Privacy & Security/i }));

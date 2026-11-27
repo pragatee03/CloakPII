@@ -1,8 +1,8 @@
-# PrivacyGuard — Client-Side PII Detection & Data Sanitization Tool
+# Cloak-PII — Client-Side PII Detection & Data Sanitization Tool
 
-> **Tagline:** Your data. Your browser. Your privacy.  
-> **Architecture:** 100% Client-Side, Zero-Trust In-Browser Processing (No server uploads, zero external telemetry)  
-> **Production Deployment:** Google Cloud Run + Docker (Nginx on Port 8080)  
+> **Tagline:** Your Data. Your Browser. Your Privacy.
+> **Architecture:** 100% Client-Side, Zero-Trust In-Browser Processing (No server uploads, zero external telemetry)
+> **Production Deployment:** Google Cloud Run + Docker (Nginx on Port 8080)
 > **Repository:** [https://github.com/pragatee03/CloakPII](https://github.com/pragatee03/CloakPII)
 
 ---
@@ -11,7 +11,7 @@
 
 Organizations and individuals frequently need to sanitize sensitive personal logs, customer support tickets, database exports, and emails before sharing them with third-party tools, LLM prompts, or open teams. Traditional PII redaction services transmit confidential raw documents across the wire to external cloud APIs, creating severe regulatory, data leakage, and compliance vulnerabilities.
 
-**PrivacyGuard** eliminates this risk by processing documents **100% inside client-side browser memory**. Files uploaded or pasted never leave the user's browser:
+**Cloak-PII** eliminates this risk by processing documents **100% inside client-side browser memory**. Files uploaded or pasted never leave the user's browser:
 - **Zero Cloud API Transmissions:** No Gemini API, external PII webhooks, or telemetry servers process user content.
 - **Zero Storage Persistence:** Original sensitive values and pseudonym maps reside strictly in volatile memory and are purged on document clear or session reset.
 - **Hardware-Accelerated Web Workers:** Offloads heavy regex and spatial indexing to background threads, maintaining 60 FPS UI responsiveness on multi-megabyte files.
@@ -118,13 +118,13 @@ npm ci
 npm run dev
 ```
 
-Visit `http://localhost:5173` to access PrivacyGuard locally.
+Visit `http://localhost:5173` to access Cloak-PII locally.
 
 ---
 
 ## 7. Testing & Verification
 
-PrivacyGuard features a layered test suite with **100% passing tests** and **>88% code coverage**:
+Cloak-PII features a layered test suite with **100% passing tests** and **>88% code coverage**:
 
 ```bash
 # Typecheck TypeScript
@@ -147,15 +147,15 @@ npm run build
 
 ## 8. Docker & Google Cloud Run Deployment
 
-PrivacyGuard is packaged as a multi-stage Docker image serving static assets via an unprivileged, hardened Nginx instance on **Port 8080**.
+Cloak-PII is packaged as a multi-stage Docker image serving static assets via an unprivileged, hardened Nginx instance on **Port 8080**.
 
 ### Local Docker Build & Run
 ```bash
 # Build production Docker container
-docker build -t privacyguard:latest .
+docker build -t cloak-pii:latest .
 
 # Run container on port 8080
-docker run -p 8080:8080 --rm privacyguard:latest
+docker run -p 8080:8080 --rm cloak-pii:latest
 ```
 Open `http://localhost:8080` in your browser.
 
@@ -166,11 +166,11 @@ gcloud auth login
 gcloud config set project YOUR_PROJECT_ID
 
 # 2. Build and submit image via Cloud Build
-gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/privacyguard:latest .
+gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/cloak-pii:latest .
 
 # 3. Deploy to Cloud Run (Public HTTPS, port 8080, minimal footprint)
-gcloud run deploy privacyguard \
-  --image gcr.io/YOUR_PROJECT_ID/privacyguard:latest \
+gcloud run deploy cloak-pii \
+  --image gcr.io/YOUR_PROJECT_ID/cloak-pii:latest \
   --platform managed \
   --region us-central1 \
   --port 8080 \
@@ -193,7 +193,7 @@ gcloud run deploy privacyguard \
 
 ## 10. Limitations & Disclaimers
 
-- **Identity Verification Disclaimer:** Format validation and Verhoeff/Luhn checksum algorithms establish mathematical candidate plausibility only. PrivacyGuard makes **no claim** that a valid candidate represents an issued identity or active account.
+- **Identity Verification Disclaimer:** Format validation and Verhoeff/Luhn checksum algorithms establish mathematical candidate plausibility only. Cloak-PII makes **no claim** that a valid candidate represents an issued identity or active account.
 - **CSV Cross-Cell Boundary:** Scanning operates on discrete cell values; PII split intentionally across multiple columns is not reconstructed across cell boundaries.
 - **Spreadsheet Numeric Formatting (Excel):** Exported CSVs preserve exact numeric identifier strings verbatim without unsafe formula wrapping (`="..."`). When opening exported CSVs in Microsoft Excel, import via **Data → From Text/CSV** (or Format Cells as **Text**) so Excel does not auto-format long 12–16 digit numeric identifiers into scientific notation.
 - **Host Header Limits:** GitHub Pages / CDN static hosts without custom server header injection cannot configure HTTP `Permissions-Policy` or `X-Frame-Options` via HTML `<meta>` tags alone; full HTTP headers are enforced in the Cloud Run Nginx container.

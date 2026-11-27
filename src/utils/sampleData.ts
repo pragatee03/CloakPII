@@ -4,7 +4,7 @@ const syntheticAadhaarPayload = '23412341234';
 const syntheticAadhaarValid = `${syntheticAadhaarPayload.slice(0, 4)} ${syntheticAadhaarPayload.slice(4, 8)} ${syntheticAadhaarPayload.slice(8)}${computeVerhoeffCheckDigit(syntheticAadhaarPayload)}`;
 
 /**
- * Fictional, synthetic sample dataset created solely for demonstrating PrivacyGuard's
+ * Fictional, synthetic sample dataset created solely for demonstrating Cloak-PII's
  * local detection, checksum validation, noise rejection, and repeated-entity pseudonymization.
  */
 export const SYNTHETIC_SAMPLE_TEXT = `# FICTIONAL SYNTHETIC SAMPLE DOCUMENT (FOR DEMONSTRATION ONLY)

@@ -1,12 +1,12 @@
-# PrivacyGuard — Comprehensive Testing & Quality Assurance Documentation
+# Cloak-PII — Comprehensive Testing & Quality Assurance Documentation
 
-This document describes the test strategy, test categories, automated regression suites, and reproduction steps for PrivacyGuard.
+This document describes the test strategy, test categories, automated regression suites, and reproduction steps for Cloak-PII.
 
 ---
 
 ## 1. Test Architecture Overview
 
-PrivacyGuard employs a multi-tiered testing strategy:
+Cloak-PII employs a multi-tiered testing strategy:
 
 ```
 ┌────────────────────────────────────────────────────────┐

@@ -1,6 +1,6 @@
-# PrivacyGuard — Competition Submission Checklist & Verification Matrix
+# Cloak-PII — Competition Submission Checklist & Verification Matrix
 
-This document provides official verification status for the PrivacyGuard technical competition submission.
+This document provides official verification status for the Cloak-PII technical competition submission.
 
 ---
 
@@ -9,7 +9,7 @@ This document provides official verification status for the PrivacyGuard technic
 | Field | URL / Value | Status |
 | :--- | :--- | :--- |
 | **1. Public GitHub Repository** | [https://github.com/pragatee03/CloakPII](https://github.com/pragatee03/CloakPII) | **READY (Configured & Committed)** |
-| **2. Deployed Google Cloud Run URL** | `https://privacyguard-XXXXX-uc.a.run.app` *(Awaiting deployment with user Google Cloud project)* | **DOCKER READY / CLI READY** |
+| **2. Deployed Google Cloud Run URL** | `https://cloak-pii-XXXXX-uc.a.run.app` *(Awaiting deployment with user Google Cloud project)* | **DOCKER READY / CLI READY** |
 | **3. Public LinkedIn Announcement** | *(Draft ready in `LINKEDIN_POST.md`; to be published upon Cloud Run deployment)* | **DRAFT READY** |
 
 ---

@@ -29,7 +29,7 @@ describe('Accessibility Audit (WCAG 2.2 AA via vitest-axe)', () => {
 
     // 3. Documentation views
     await user.click(screen.getByRole('button', { name: /How It Works/i }));
-    expect(await screen.findByRole('heading', { name: /How PrivacyGuard Works/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /How Cloak-PII Works/i })).toBeInTheDocument();
     await expectNoA11yViolations(container);
 
     await user.click(screen.getByRole('button', { name: /Privacy & Security/i }));

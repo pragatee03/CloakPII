@@ -6,11 +6,11 @@
 
 ### Post Content (Ready to Copy)
 
-🚀 Excited to announce **PrivacyGuard** — a zero-trust, 100% client-side PII detection and data sanitization tool!
+🚀 Excited to announce **Cloak-PII** — a zero-trust, 100% client-side PII detection and data sanitization tool!
 
 When sanitizing sensitive logs, support tickets, or CSV datasets before feeding them to AI models or sharing them across teams, conventional tools transmit your raw documents to external cloud APIs. This introduces severe regulatory and privacy risks.
 
-I developed **PrivacyGuard** with a strict privacy-first principle: **Your data. Your browser. Your privacy.**
+I developed **Cloak-PII** with a strict privacy-first principle: **Your Data. Your Browser. Your Privacy.**
 
 ### 🔍 How it Works
 Everything runs completely inside the browser's volatile memory or local Web Workers. Zero text, original PII, or pseudonym mappings are ever sent to an external server or stored in browser storage.
@@ -27,7 +27,7 @@ Everything runs completely inside the browser's volatile memory or local Web Wor
 React 19 • TypeScript (Strict) • Vite • Tailwind CSS • Web Workers • Vitest • Playwright • Docker • Nginx • Google Cloud Run
 
 💻 **GitHub Repository:** https://github.com/pragatee03/CloakPII  
-🌐 **Live Cloud Run Application:** [https://privacyguard-XXXXX-uc.a.run.app]
+🌐 **Live Cloud Run Application:** [https://cloak-pii-XXXXX-uc.a.run.app]
 
 Feedback and thoughts are welcome!
 

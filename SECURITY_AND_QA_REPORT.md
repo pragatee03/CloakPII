@@ -1,7 +1,7 @@
-# PrivacyGuard — Security, Quality Assurance & Performance Audit Report (Stage 4)
+# Cloak-PII — Security, Quality Assurance & Performance Audit Report (Stage 4)
 
 **Audit Date:** 2026-11-27  
-**Application:** PrivacyGuard (`d:\CloakPII`)  
+**Application:** Cloak-PII (`d:\CloakPII`)  
 **Scope:** Stage 1–3 implementation across detection, validation, redaction, pseudonymization, CSV/TXT file processing, React UI, Web Worker offloading, build output, dependencies, accessibility, and real-browser execution.
 
 ---

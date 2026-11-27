@@ -28,12 +28,12 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-lg font-bold tracking-tight text-white">PrivacyGuard</span>
+              <span className="text-lg font-bold tracking-tight text-white">Cloak-PII</span>
               <span className="rounded-full border border-cyan-500/30 bg-cyan-950/60 px-2 py-0.5 text-[11px] font-medium text-cyan-300">
                 Client-Side
               </span>
             </div>
-            <p className="text-xs text-slate-400">Your data. Your browser. Your privacy.</p>
+            <p className="text-xs text-slate-400">Your Data. Your Browser. Your Privacy.</p>
           </div>
         </div>
 

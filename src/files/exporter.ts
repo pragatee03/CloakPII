@@ -20,7 +20,7 @@ export function buildSafeExportFilename(
     .replace(/^[._]+|[._]+$/g, '')
     .slice(0, 64);
 
-  const safeBase = baseName || 'privacyguard_document';
+  const safeBase = baseName || 'cloak_pii_document';
   return `${safeBase}_${suffix}.${extension}`;
 }
 
@@ -67,7 +67,7 @@ export function buildAggregateAuditReport(
     analysis.stats.byValidationStatus.SYNTAX_VALID;
 
   return {
-    tool: 'PrivacyGuard',
+    tool: 'Cloak-PII',
     generatedAt: new Date().toISOString(),
     redactionMode: analysis.mode,
     documentFormat: analysis.format,

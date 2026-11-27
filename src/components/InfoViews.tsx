@@ -23,10 +23,10 @@ export function InfoViews({ tab, onReturnToWorkspace }: InfoViewsProps) {
         <section className="rounded-2xl border border-slate-800 bg-[#0b1220] p-6">
           <div className="flex items-center gap-2.5">
             <Cpu className="h-5 w-5 text-cyan-400" aria-hidden="true" />
-            <h1 className="text-xl font-bold text-white">How PrivacyGuard Works</h1>
+            <h1 className="text-xl font-bold text-white">How Cloak-PII Works</h1>
           </div>
           <p className="mt-2 text-sm text-slate-300">
-            PrivacyGuard executes a deterministic, 4-stage pipeline entirely inside your browser
+            Cloak-PII executes a deterministic, 4-stage pipeline entirely inside your browser
             without calling external AI models or cloud APIs.
           </p>
           <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -41,7 +41,7 @@ export function InfoViews({ tab, onReturnToWorkspace }: InfoViewsProps) {
               },
               {
                 title: '3. Deterministic Overlap Resolution',
-                body: 'When two matches overlap (for example, an IPv4 tail inside an IPv6 address), PrivacyGuard selects the highest-validation, longest-span match and records the discarded candidate reason without leaking raw values.',
+                body: 'When two matches overlap (for example, an IPv4 tail inside an IPv6 address), Cloak-PII selects the highest-validation, longest-span match and records the discarded candidate reason without leaking raw values.',
               },
               {
                 title: '4. Single-Pass Offset-Safe Redaction',

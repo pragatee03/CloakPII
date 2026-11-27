@@ -1,9 +1,9 @@
 {
-  "name": "privacyguard",
+  "name": "cloak-pii",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "PrivacyGuard — Your data. Your browser. Your privacy. 100% client-side PII detection and data sanitization tool.",
+  "description": "Cloak-PII — Your Data. Your Browser. Your Privacy. 100% client-side PII detection and data sanitization tool.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

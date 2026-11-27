@@ -210,11 +210,11 @@ export function InputWorkspace({
         <div className="mt-4 flex items-start gap-3 rounded-xl border border-cyan-800/50 bg-cyan-950/25 px-4 py-3 text-xs text-cyan-100">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
           <div>
-            <p className="font-medium text-cyan-200">Getting started with PrivacyGuard</p>
+            <p className="font-medium text-cyan-200">Getting started with Cloak-PII</p>
             <p className="mt-0.5 text-slate-300">
               Paste unstructured text or CSV data below, drag and drop a <code>.txt</code> or{' '}
               <code>.csv</code> file, or click <strong>Load Sample Data</strong> to inspect how
-              PrivacyGuard detects, validates, and masks PII locally.
+              Cloak-PII detects, validates, and masks PII locally.
             </p>
           </div>
         </div>

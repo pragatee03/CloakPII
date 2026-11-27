@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   public componentDidCatch(error: Error, info: ErrorInfo): void {
     // Log only non-sensitive error metadata
-    console.error('PrivacyGuard UI boundary caught an error:', error.name, info.componentStack);
+    console.error('Cloak-PII UI boundary caught an error:', error.name, info.componentStack);
   }
 
   private handleReset = (): void => {

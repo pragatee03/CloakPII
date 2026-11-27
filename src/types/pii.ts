@@ -1,5 +1,5 @@
 /**
- * Core TypeScript interfaces and types for PrivacyGuard's PII detection and redaction engine.
+ * Core TypeScript interfaces and types for Cloak-PII's PII detection and redaction engine.
  */
 
 export const PII_CATEGORIES = [

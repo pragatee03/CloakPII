@@ -109,7 +109,7 @@ export interface ProcessingLogEntry {
 }
 
 export interface AggregateAuditReport {
-  tool: 'PrivacyGuard';
+  tool: 'Cloak-PII';
   generatedAt: string;
   redactionMode: RedactionMode;
   documentFormat: DocumentFormat;

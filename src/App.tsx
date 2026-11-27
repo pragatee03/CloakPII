@@ -137,7 +137,7 @@ export function App() {
 
       <footer className="border-t border-slate-800/80 bg-[#070d19] py-4 text-center text-xs text-slate-400">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          PrivacyGuard processes all text, TXT, and CSV files locally in volatile browser memory.
+          Cloak-PII processes all text, TXT, and CSV files locally in volatile browser memory.
           Format and checksum checks (Luhn / Verhoeff) identify candidate patterns only and do not
           verify issued identities or active accounts.
         </div>

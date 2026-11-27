@@ -3,7 +3,7 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-test.describe('PrivacyGuard Real Browser E2E, Security, Accessibility & Performance', () => {
+test.describe('Cloak-PII Real Browser E2E, Security, Accessibility & Performance', () => {
   test('full user journey, zero data egress, zero storage persistence, WCAG 2.2 AA, and exports', async ({
     page,
     context,
