@@ -1,0 +1,10 @@
+# Exclude Google Cloud Run container files from Vercel static deployments
+Dockerfile
+nginx.conf
+.dockerignore
+
+# Exclude local test/report artifacts
+e2e
+coverage
+playwright-report
+test-results
