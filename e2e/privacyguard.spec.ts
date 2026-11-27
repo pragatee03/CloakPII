@@ -142,6 +142,31 @@ test.describe('PrivacyGuard Real Browser E2E, Security, Accessibility & Performa
     expect(downloaded10x9).not.toContain('user1@example.com');
     expect(downloaded10x9).not.toContain('ABCPK1231F');
 
+    // Repeated Download .CSV must produce identical 10 rows without duplicating content
+    const [csv10x9RepeatDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Download \.CSV/i }).click(),
+    ]);
+    const csv10x9RepeatSaved = testInfo.outputPath(`repeat_${csv10x9RepeatDownload.suggestedFilename()}`);
+    await csv10x9RepeatDownload.saveAs(csv10x9RepeatSaved);
+    const downloaded10x9Repeat = readFileSync(csv10x9RepeatSaved, 'utf8');
+    expect(downloaded10x9Repeat).toBe(downloaded10x9);
+
+    // Switch to Partial Mask and download CSV -> verify 10 rows and active mode output
+    await page.getByRole('radio', { name: /Partial Mask/i }).click();
+    const [csv10x9PartialDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Download \.CSV/i }).click(),
+    ]);
+    const csv10x9PartialSaved = testInfo.outputPath(`partial_${csv10x9PartialDownload.suggestedFilename()}`);
+    await csv10x9PartialDownload.saveAs(csv10x9PartialSaved);
+    const downloaded10x9Partial = readFileSync(csv10x9PartialSaved, 'utf8');
+    expect(downloaded10x9Partial.split(/\r?\n/).filter((l) => l.trim().length > 0)).toHaveLength(10);
+    expect(downloaded10x9Partial).toContain('us***@example.com');
+    expect(downloaded10x9Partial).toContain('XXXX-XXXX-XXXX-1234');
+    // Switch back to Full Mask so subsequent assertions remain consistent
+    await page.getByRole('radio', { name: /Full Mask/i }).click();
+
     const [auditDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Audit Report/i }).click(),

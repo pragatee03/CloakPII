@@ -195,6 +195,7 @@ gcloud run deploy privacyguard \
 
 - **Identity Verification Disclaimer:** Format validation and Verhoeff/Luhn checksum algorithms establish mathematical candidate plausibility only. PrivacyGuard makes **no claim** that a valid candidate represents an issued identity or active account.
 - **CSV Cross-Cell Boundary:** Scanning operates on discrete cell values; PII split intentionally across multiple columns is not reconstructed across cell boundaries.
+- **Spreadsheet Numeric Formatting (Excel):** Exported CSVs preserve exact numeric identifier strings verbatim without unsafe formula wrapping (`="..."`). When opening exported CSVs in Microsoft Excel, import via **Data → From Text/CSV** (or Format Cells as **Text**) so Excel does not auto-format long 12–16 digit numeric identifiers into scientific notation.
 - **Host Header Limits:** GitHub Pages / CDN static hosts without custom server header injection cannot configure HTTP `Permissions-Policy` or `X-Frame-Options` via HTML `<meta>` tags alone; full HTTP headers are enforced in the Cloud Run Nginx container.
 
 ---

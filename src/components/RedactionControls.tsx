@@ -151,8 +151,12 @@ export function RedactionControls({
         </div>
 
         <div className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-400">
-          <Shield className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-          <span>Blob URLs are revoked immediately after download; CSV cells are formula-guarded.</span>
+          <Shield className="h-3.5 w-3.5 shrink-0 text-teal-400" aria-hidden="true" />
+          <span>
+            Blob URLs are revoked immediately after download; CSV cells are formula-guarded. In
+            Excel, use Data → From Text/CSV and set ID columns to Text to avoid scientific
+            notation.
+          </span>
         </div>
       </section>
     </div>

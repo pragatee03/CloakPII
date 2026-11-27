@@ -15,6 +15,7 @@ import {
   validateAndReadUploadedFile,
 } from '../../files/fileValidator.js';
 import { Pseudonymizer } from '../../pseudonymization/pseudonymizer.js';
+import { computeVerhoeffCheckDigit } from '../../validators/aadhaarValidator.js';
 
 describe('CSV Processor (RFC-4180)', () => {
   it('parses and sanitizes quoted commas, escaped quotes, multiline fields, and empty cells', () => {
@@ -126,6 +127,109 @@ describe('CSV Processor (RFC-4180)', () => {
     expect(result.sanitizedText).toContain('5,ABCDE1234X,keep_unmodified');
     expect(result.sanitizedText).toContain('6,[REDACTED],redact_pan');
     expect(result.sanitizedText).toContain('7,PQRST1234L,keep_unmodified');
+  });
+
+  it('ignores trailing unquoted blank lines at EOF so 10-row x 9-column exports never grow phantom rows', () => {
+    const headers = ['id', 'name', 'email', 'phone', 'ip', 'pan', 'card', 'notes', 'status'];
+    const rows = [headers.join(',')];
+    for (let i = 1; i <= 9; i++) {
+      rows.push(
+        `${i},User ${i},user${i}@example.com,+91 98765 4321${i % 10},10.0.0.${i},FGHPE123${i}K,4532-0151-1281-1234,ok,active`,
+      );
+    }
+    const rawWithExtraTrailingNewlines = `${rows.join('\r\n')}\r\n\r\n\r\n`;
+
+    const result = analyzeAndSanitizeCsv(rawWithExtraTrailingNewlines, 'FULL_MASK');
+    expect(result.csvSummary?.rowCount).toBe(10);
+    expect(result.csvSummary?.columnCount).toBe(9);
+    expect(result.csvSummary?.hasRaggedRows).toBe(false);
+
+    const parsedOut = parseCsv(result.sanitizedText);
+    expect(parsedOut.rows).toHaveLength(10);
+    expect(parsedOut.rows.every((r) => r.length === 9)).toBe(true);
+    // Exactly one header + 9 unique record IDs (no duplicates)
+    expect(parsedOut.rows[0]).toEqual(headers);
+    expect(parsedOut.rows.slice(1).map((r) => r[0])).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+      '9',
+    ]);
+  });
+
+  it('preserves exact numeric identifier strings and masks without scientific notation or unsafe formula wrapping', () => {
+    const validAadhaar12 = `23412341234${computeVerhoeffCheckDigit('23412341234')}`;
+    const csv = [
+      'id,aadhaar_valid,unredacted_12digit,invalid_card16,valid_card16,phone_in,pan_valid,ip_v4,ip_v6',
+      `1,${validAadhaar12},012345678901,4532015112830367,4532-0151-1281-1234,+91 9876543210,FGHPE1234K,10.42.108.19,2001:db8::42`,
+    ].join('\r\n');
+
+    const full = analyzeAndSanitizeCsv(csv, 'FULL_MASK');
+    const fullRow = parseCsv(full.sanitizedText).rows[1]!;
+    expect(fullRow).toEqual([
+      '1',
+      '[REDACTED]',
+      '012345678901',
+      '4532015112830367',
+      '[REDACTED]',
+      '[REDACTED]',
+      '[REDACTED]',
+      '[REDACTED]',
+      '[REDACTED]',
+    ]);
+    expect(full.sanitizedText).not.toContain('="');
+    expect(full.sanitizedText).not.toMatch(/e\+\d+/i);
+
+    const partial = analyzeAndSanitizeCsv(csv, 'PARTIAL_MASK');
+    const partialRow = parseCsv(partial.sanitizedText).rows[1]!;
+    expect(partialRow[1]).toBe(`XXXX XXXX ${validAadhaar12.slice(-4)}`);
+    expect(partialRow[2]).toBe('012345678901');
+    expect(partialRow[3]).toBe('4532015112830367');
+    expect(partialRow[4]).toBe('XXXX-XXXX-XXXX-1234');
+    expect(partialRow[5]).toBe('******3210');
+    expect(partialRow[6]).toBe('FG*****34K');
+    expect(partialRow[7]).toBe('10.42.***.***');
+    expect(partialRow[8]).toBe('2001:db8::****');
+
+    const pseudo = analyzeAndSanitizeCsv(csv, 'PSEUDONYMIZE');
+    const pseudoRow = parseCsv(pseudo.sanitizedText).rows[1]!;
+    expect(pseudoRow).toEqual([
+      '1',
+      'AADHAAR_01',
+      '012345678901',
+      '4532015112830367',
+      'CARD_01',
+      'PHONE_01',
+      'PAN_01',
+      'IP_01',
+      'IP_02',
+    ]);
+  });
+
+  it('handles formula injection payloads, Unicode, quotes, commas, and empty cells safely in CSV export', () => {
+    const csv = [
+      'col1,col2,col3,col4,col5,col6,col7',
+      '=1+1,+cmd,@SUM(A1),-SUM(A1),-42.5,"नमस्ते 👋, ""quoted""",',
+    ].join('\r\n');
+
+    const res = analyzeAndSanitizeCsv(csv, 'FULL_MASK');
+    const parsedOut = parseCsv(res.sanitizedText);
+    expect(parsedOut.rows).toHaveLength(2);
+    expect(parsedOut.rows[1]).toEqual([
+      "'=1+1",
+      "'+cmd",
+      "'@SUM(A1)",
+      "'-SUM(A1)",
+      '-42.5',
+      'नमस्ते 👋, "quoted"',
+      '',
+    ]);
+    expect(res.csvSummary?.formulaEscapedCount).toBe(4);
   });
 });
 

@@ -47,6 +47,7 @@ export function parseCsv(rawInput: string): ParsedCsv {
 
   const newlineStyle: '\r\n' | '\n' = text.includes('\r\n') ? '\r\n' : '\n';
   const rows: string[][] = [];
+  const blankLineFlags: boolean[] = [];
   let currentRow: string[] = [];
   let currentField = '';
   let inQuotes = false;
@@ -86,6 +87,7 @@ export function parseCsv(rawInput: string): ParsedCsv {
         }
         currentRow.push(currentField);
         rows.push(currentRow);
+        blankLineFlags.push(false);
         currentRow = [];
         currentField = '';
         fieldJustClosed = false;
@@ -112,8 +114,10 @@ export function parseCsv(rawInput: string): ParsedCsv {
       if (ch === '\r' && text[i + 1] === '\n') {
         i += 1;
       }
+      const isBlankLine = currentRow.length === 0 && currentField === '';
       currentRow.push(currentField);
       rows.push(currentRow);
+      blankLineFlags.push(isBlankLine);
       currentRow = [];
       currentField = '';
     } else {
@@ -133,6 +137,13 @@ export function parseCsv(rawInput: string): ParsedCsv {
   if (hasTrailingRowContent) {
     currentRow.push(currentField);
     rows.push(currentRow);
+    blankLineFlags.push(false);
+  }
+
+  // Trim unquoted trailing blank lines at EOF so extra trailing newlines never create phantom rows
+  while (rows.length > 1 && blankLineFlags[blankLineFlags.length - 1]) {
+    rows.pop();
+    blankLineFlags.pop();
   }
 
   if (rows.length === 0) {

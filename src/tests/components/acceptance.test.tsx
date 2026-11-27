@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App.js';
+import { parseCsv } from '../../files/csvProcessor.js';
 
 function readBlobText(blob: Blob): Promise<string> {
   if (typeof blob.text === 'function') {
@@ -187,5 +188,63 @@ describe('PrivacyGuard Acceptance Tests (Tests 1–10)', () => {
 
     await user.click(screen.getByRole('button', { name: /Back to Dashboard/i }));
     expect(screen.getByRole('heading', { name: /Document Input Workspace/i })).toBeInTheDocument();
+  });
+
+  it('exports exact 10x9 CSV without duplication across repeated downloads and respects mode switches', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const headers = ['id', 'name', 'email', 'phone', 'ip', 'pan', 'card', 'notes', 'status'];
+    const rows = [headers.join(',')];
+    for (let i = 1; i <= 9; i++) {
+      rows.push(
+        `${i},"User, ${i}",user${i}@example.com,+91 98765 4321${i % 10},10.0.0.${i},FGHPE123${i}K,4532-0151-1281-1234,"Note ""${i}""",active`,
+      );
+    }
+    const csvFile = new File([rows.join('\r\n')], 'dataset_10x9.csv', { type: 'text/csv' });
+    const fileInput = screen.getByLabelText(/Upload TXT or CSV file/i) as HTMLInputElement;
+    await user.upload(fileInput, csvFile);
+
+    expect(await screen.findByText(/CSV Structured Mode \(10 rows × 9 columns\)/i)).toBeInTheDocument();
+
+    const downloadCsvBtn = screen.getByRole('button', { name: /Download \.CSV/i });
+
+    // Click Download .CSV once
+    await user.click(downloadCsvBtn);
+    expect(capturedBlobs).toHaveLength(1);
+    const firstExport = await readBlobText(capturedBlobs[0]!);
+    const firstParsed = parseCsv(firstExport);
+    expect(firstParsed.rows).toHaveLength(10);
+    expect(firstParsed.rows.every((r) => r.length === 9)).toBe(true);
+    expect(firstParsed.rows[0]).toEqual(headers);
+
+    // Click Download .CSV a second time -> must not duplicate or append previous export
+    await user.click(downloadCsvBtn);
+    expect(capturedBlobs).toHaveLength(2);
+    const secondExport = await readBlobText(capturedBlobs[1]!);
+    expect(secondExport).toBe(firstExport);
+    expect(parseCsv(secondExport).rows).toHaveLength(10);
+
+    // Switch to Partial Mask and export again
+    await user.click(screen.getByRole('radio', { name: /Partial Mask/i }));
+    await user.click(downloadCsvBtn);
+    expect(capturedBlobs).toHaveLength(3);
+    const partialExport = await readBlobText(capturedBlobs[2]!);
+    const partialParsed = parseCsv(partialExport);
+    expect(partialParsed.rows).toHaveLength(10);
+    expect(partialParsed.rows[1]![2]).toBe('us***@example.com');
+    expect(partialParsed.rows[1]![6]).toBe('XXXX-XXXX-XXXX-1234');
+
+    // Switch to Consistent Pseudonymization and export again
+    await user.click(screen.getByRole('radio', { name: /Consistent Pseudonymization/i }));
+    await user.click(downloadCsvBtn);
+    expect(capturedBlobs).toHaveLength(4);
+    const pseudoExport = await readBlobText(capturedBlobs[3]!);
+    const pseudoParsed = parseCsv(pseudoExport);
+    expect(pseudoParsed.rows).toHaveLength(10);
+    expect(pseudoParsed.rows[1]![2]).toBe('EMAIL_01');
+    expect(pseudoParsed.rows[1]![5]).toBe('PAN_01');
+    expect(pseudoExport).not.toContain('user1@example.com');
+    expect(pseudoExport).not.toContain('FGHPE1231K');
   });
 });
