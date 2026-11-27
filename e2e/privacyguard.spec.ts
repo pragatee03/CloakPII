@@ -78,7 +78,7 @@ test.describe('PrivacyGuard Real Browser E2E, Security, Accessibility & Performa
     await page.getByRole('radio', { name: /Full Mask/i }).click();
     const txtPath = path.join(testInfo.outputPath('sample_upload.txt'));
     const fs = await import('node:fs/promises');
-    await fs.writeFile(txtPath, 'Ticket from user@example.org\nPAN: ABCDE1234F\nPhone: +91 9876543210', 'utf8');
+    await fs.writeFile(txtPath, 'Ticket from user@example.org\nPAN: ABCPK1234F\nPhone: +91 9876543210', 'utf8');
     await page.getByLabel('Upload TXT or CSV file').setInputFiles(txtPath);
     await expect(sanitizedPanel).toContainText('Ticket from');
     await expect(sanitizedPanel).toContainText('[REDACTED]');
@@ -110,6 +110,37 @@ test.describe('PrivacyGuard Real Browser E2E, Security, Accessibility & Performa
     await csvDownload.saveAs(csvSaved);
     const downloadedCsv = readFileSync(csvSaved, 'utf8');
     expect(downloadedCsv).toBe('name,email,formula\r\n"Doe, Jane",[REDACTED],"\'=CMD(1)\r\n[REDACTED]"');
+
+    // 8b. Verify 10-row x 9-column CSV matrix preservation without structural distortion
+    const csv10x9Path = path.join(testInfo.outputPath('grid_10x9.csv'));
+    const headers = ['id', 'name', 'email', 'phone', 'ip', 'pan', 'card', 'notes', 'status'];
+    const rows10x9 = [headers.join(',')];
+    for (let i = 1; i <= 9; i++) {
+      rows10x9.push(
+        `${i},"User ${i}",user${i}@example.com,+91 98765 4321${i % 10},10.0.0.${i},ABCPK123${i}F,4532-0151-1281-1234,"Note ""${i}""",active`,
+      );
+    }
+    await fs.writeFile(csv10x9Path, rows10x9.join('\r\n'), 'utf8');
+    await page.getByLabel('Upload TXT or CSV file').setInputFiles(csv10x9Path);
+    await expect(page.getByText(/CSV Structured Mode \(10 rows × 9 columns\)/i)).toBeVisible();
+
+    const [csv10x9Download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Download \.CSV/i }).click(),
+    ]);
+    const csv10x9Saved = testInfo.outputPath(csv10x9Download.suggestedFilename());
+    await csv10x9Download.saveAs(csv10x9Saved);
+    const downloaded10x9 = readFileSync(csv10x9Saved, 'utf8');
+    const parsed10x9Lines = downloaded10x9.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    expect(parsed10x9Lines.length).toBe(10); // 1 header + 9 data rows = 10 rows
+    for (const line of parsed10x9Lines) {
+      // Split with quotes preserved or parse
+      expect(line.length).toBeGreaterThan(0);
+    }
+    // Verify non-PII values preserved and PII redacted
+    expect(downloaded10x9).toContain('1,User 1,[REDACTED],[REDACTED],[REDACTED],[REDACTED],[REDACTED],"Note ""1""",active');
+    expect(downloaded10x9).not.toContain('user1@example.com');
+    expect(downloaded10x9).not.toContain('ABCPK1231F');
 
     const [auditDownload] = await Promise.all([
       page.waitForEvent('download'),

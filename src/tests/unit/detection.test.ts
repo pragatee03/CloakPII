@@ -11,7 +11,7 @@ describe('Detection Engine', () => {
       'Customer: Rahul.Sharma@Example.CO.IN',
       'Mobile: +91 98765-43210',
       'Server IP: 10.24.192.8 and IPv6 2001:db8::42',
-      'PAN: ABCDE1234F',
+      'PAN: ABCPK1234F',
       `Aadhaar: ${validAadhaarSpaced}`,
       'Card: 4532-0151-1283-0366',
     ].join('\n');
@@ -92,7 +92,7 @@ describe('Detection Engine', () => {
     expect(detectPii('').stats.totalMatches).toBe(0);
 
     const unicodeMultiline =
-      'नमस्ते 👋\r\nEmail: rahul@gmail.com 🚀\nPAN: ABCDE1234F ✅\r\nEnd 🎉';
+      'नमस्ते 👋\r\nEmail: rahul@gmail.com 🚀\nPAN: ABCPK1234F ✅\r\nEnd 🎉';
     const result = detectPii(unicodeMultiline);
 
     expect(result.entities).toHaveLength(2);
@@ -109,19 +109,19 @@ describe('Detection Engine', () => {
     expect(phones.entities.every((e) => e.category === 'PHONE_IN')).toBe(true);
     expect(phones.entities[0]!.normalizedValue).toBe('+919876543210');
 
-    const filtered = detectPii('rahul@gmail.com ABCDE1234F 192.168.1.1', {
+    const filtered = detectPii('rahul@gmail.com ABCPK1234F 192.168.1.1', {
       categories: ['EMAIL', 'PAN'],
     });
     expect(filtered.entities.map((e) => e.category)).toEqual(['EMAIL', 'PAN']);
 
-    const bounded = detectPii('rahul@gmail.com and ABCDE1234F', { maxInputLength: 16 });
+    const bounded = detectPii('rahul@gmail.com and ABCPK1234F', { maxInputLength: 16 });
     expect(bounded.stats.truncated).toBe(true);
     expect(bounded.entities.map((e) => e.category)).toEqual(['EMAIL']);
   });
 
   it('prevents false positives on embedded PANs, alphanumeric IDs, decimal numbers, and foreign phones', () => {
     const falsePositives = [
-      'Embedded PANs: PREABCDE1234F ABCDE1234F9 ABCD12345F',
+      'Embedded PANs: PREABCPK1234F ABCPK1234F9 ABCD12345F',
       'Alphanumeric IDs: ORD9876543210 TXN9876543210AB',
       'Decimal values: 9876543210.50 and 123.9876543210',
       'Foreign phones: +1-987-654-3210 (+1) 9876543210 +44 9876543210',
@@ -134,12 +134,31 @@ describe('Detection Engine', () => {
   });
 
   it('resolves email-vs-PAN and email-vs-phone overlaps cleanly and preserves exact offsets', () => {
-    const text = 'Alerts: ABCDE1234F@company.in and 9876543210@example.com';
+    const text = 'Alerts: ABCPK1234F@company.in and 9876543210@example.com';
     const res = detectPii(text);
     expect(res.entities.map((e) => e.category)).toEqual(['EMAIL', 'EMAIL']);
     expect(res.discardedOverlaps.length).toBe(2);
     for (const entity of res.entities) {
       expect(text.slice(entity.start, entity.end)).toBe(entity.value);
     }
+  });
+
+  it('verifies PAN 4th-character validation across the 7 user-specified examples and avoids false redaction', () => {
+    const text = [
+      'Invalid1: ABCDE1234F', // 'D' invalid
+      'Valid1: FGHPE1234K',   // 'P' valid
+      'Invalid2: BCDEF1234G', // 'E' invalid
+      'Valid2: JKLPA6789D',   // 'P' valid
+      'Invalid3: ABCDE1234X', // 'D' invalid
+      'Valid3: LMNPA4567Q',   // 'P' valid
+      'Invalid4: PQRST1234L', // 'S' invalid
+    ].join('\n');
+
+    const res = detectPii(text);
+    // Exactly the 3 valid PANs must be detected
+    expect(res.entities.map((e) => e.value)).toEqual(['FGHPE1234K', 'JKLPA6789D', 'LMNPA4567Q']);
+    expect(res.stats.byCategory.PAN).toBe(3);
+    // The 4 invalid 4th-character candidates must be counted in rejectedByCategory.PAN
+    expect(res.stats.rejectedByCategory.PAN).toBe(4);
   });
 });

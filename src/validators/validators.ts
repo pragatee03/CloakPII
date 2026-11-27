@@ -17,11 +17,31 @@ export interface SimpleValidationResult {
   };
 }
 
-const PAN_ENTITY_HOLDERS = new Set(['P', 'C', 'H', 'A', 'B', 'G', 'J', 'L', 'F', 'T']);
+/**
+ * Standard Indian Income Tax Department entity holder codes for the 4th character of PAN:
+ * A - Association of Persons (AOP)
+ * B - Body of Individuals (BOI)
+ * C - Company
+ * F - Firm / Limited Liability Partnership
+ * G - Government Agency
+ * H - Hindu Undivided Family (HUF)
+ * J - Artificial Juridical Person
+ * L - Local Authority
+ * P - Person / Individual
+ * T - Trust
+ */
+export const PAN_ENTITY_HOLDERS = new Set(['A', 'B', 'C', 'F', 'G', 'H', 'J', 'L', 'P', 'T']);
 
 /**
- * Validates an email address according to practical RFC-5322 structural rules
- * while avoiding catastrophic backtracking and rejecting malformed local/domain parts.
+ * Validates Indian PAN structural pattern:
+ * - First 3 characters: [A-Z]
+ * - 4th character: Entity holder code in {A, B, C, F, G, H, J, L, P, T}
+ * - 5th character: [A-Z] (last name / surname initial)
+ * - Next 4 characters: [0-9]{4}
+ * - Final character: [A-Z] (check letter)
+ *
+ * Notice: Format validation establishes mathematical structural plausibility only
+ * and does not claim to verify a genuinely issued or active PAN identity.
  */
 export function validateEmail(rawValue: string): SimpleValidationResult {
   if (rawValue.length < 5 || rawValue.length > 254) {
@@ -137,14 +157,18 @@ export function validateIndianPan(rawValue: string): SimpleValidationResult {
   }
 
   const fourthChar = rawValue[3]!;
-  const hasStandardHolderCode = PAN_ENTITY_HOLDERS.has(fourthChar);
+  if (!PAN_ENTITY_HOLDERS.has(fourthChar)) {
+    return {
+      isValid: false,
+      normalized: rawValue,
+      reason: `Invalid PAN 4th-character entity code "${fourthChar}". Must be one of A, B, C, F, G, H, J, L, P, T.`,
+    };
+  }
 
   return {
     isValid: true,
     normalized: rawValue,
-    reason: hasStandardHolderCode
-      ? `Matches Indian PAN structure with standard entity code "${fourthChar}".`
-      : `Matches Indian PAN structural pattern [A-Z]{5}[0-9]{4}[A-Z] (4th character "${fourthChar}").`,
+    reason: `Matches Indian PAN structural pattern with valid 4th-character entity code "${fourthChar}". Note: structural validation does not establish an officially issued PAN identity.`,
     metadata: {
       panEntityCode: fourthChar,
     },

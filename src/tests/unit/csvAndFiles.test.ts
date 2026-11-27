@@ -20,7 +20,7 @@ describe('CSV Processor (RFC-4180)', () => {
   it('parses and sanitizes quoted commas, escaped quotes, multiline fields, and empty cells', () => {
     const csv = [
       'name,contact,notes',
-      '"Sharma, Rahul",rahul@gmail.com,"Line 1 ""PAN"": ABCDE1234F',
+      '"Sharma, Rahul",rahul@gmail.com,"Line 1 ""PAN"": ABCPK1234F',
       'Line 2 Mobile: +91 9876543210"',
       'Anita,,No PII here',
     ].join('\r\n');
@@ -28,7 +28,7 @@ describe('CSV Processor (RFC-4180)', () => {
     const parsed = parseCsv(csv);
     expect(parsed.rows).toHaveLength(3);
     expect(parsed.rows[1]![0]).toBe('Sharma, Rahul');
-    expect(parsed.rows[1]![2]).toContain('Line 1 "PAN": ABCDE1234F\r\nLine 2 Mobile: +91 9876543210');
+    expect(parsed.rows[1]![2]).toContain('Line 1 "PAN": ABCPK1234F\r\nLine 2 Mobile: +91 9876543210');
     expect(parsed.rows[2]![1]).toBe('');
 
     const pseudonymizer = new Pseudonymizer();
@@ -65,6 +65,67 @@ describe('CSV Processor (RFC-4180)', () => {
       value: '-42.5',
       escaped: false,
     });
+  });
+
+  it('preserves exactly 10 rows and 9 columns in CSV round-trip without changing non-PII fields or adding lines', () => {
+    const headers = ['id', 'name', 'email', 'phone', 'ip', 'pan', 'card', 'notes', 'status'];
+    const rows = [headers.join(',')];
+    for (let i = 1; i <= 9; i++) {
+      rows.push(
+        `${i},"User, ${i}",user${i}@example.com,+91 98765 4321${i % 10},10.0.0.${i},FGHPE123${i}K,4532-0151-1281-1234,"Notes ""quoted"" ${i}",active`,
+      );
+    }
+    const rawCsv = rows.join('\r\n');
+
+    const result = analyzeAndSanitizeCsv(rawCsv, 'FULL_MASK');
+    expect(result.csvSummary?.rowCount).toBe(10);
+    expect(result.csvSummary?.columnCount).toBe(9);
+    expect(result.csvSummary?.headers).toEqual(headers);
+
+    // Parse sanitized CSV back to verify structural preservation
+    const parsedSanitized = parseCsv(result.sanitizedText);
+    expect(parsedSanitized.rows.length).toBe(10);
+    for (let r = 0; r < parsedSanitized.rows.length; r++) {
+      expect(parsedSanitized.rows[r]!.length).toBe(9);
+    }
+
+    // Verify header and non-PII values remain identical
+    expect(parsedSanitized.rows[0]).toEqual(headers);
+    expect(parsedSanitized.rows[1]![0]).toBe('1');
+    expect(parsedSanitized.rows[1]![1]).toBe('User, 1');
+    expect(parsedSanitized.rows[1]![2]).toBe('[REDACTED]'); // email
+    expect(parsedSanitized.rows[1]![3]).toBe('[REDACTED]'); // phone
+    expect(parsedSanitized.rows[1]![4]).toBe('[REDACTED]'); // ip
+    expect(parsedSanitized.rows[1]![5]).toBe('[REDACTED]'); // valid PAN FGHPE1231K
+    expect(parsedSanitized.rows[1]![6]).toBe('[REDACTED]'); // card
+    expect(parsedSanitized.rows[1]![7]).toBe('Notes "quoted" 1');
+    expect(parsedSanitized.rows[1]![8]).toBe('active');
+  });
+
+  it('does NOT redact invalid PAN candidates in CSV cells (e.g. ABCDE1234F)', () => {
+    const csv = [
+      'id,pan_candidate,expected_action',
+      '1,ABCDE1234F,keep_unmodified',
+      '2,FGHPE1234K,redact_pan',
+      '3,BCDEF1234G,keep_unmodified',
+      '4,JKLPA6789D,redact_pan',
+      '5,ABCDE1234X,keep_unmodified',
+      '6,LMNPA4567Q,redact_pan',
+      '7,PQRST1234L,keep_unmodified',
+    ].join('\r\n');
+
+    const result = analyzeAndSanitizeCsv(csv, 'FULL_MASK');
+    expect(result.stats.byCategory.PAN).toBe(3); // only the 3 valid ones
+    expect(result.stats.rejectedByCategory.PAN).toBe(4); // the 4 invalid ones rejected
+
+    // Verify sanitized CSV contains invalid PANs untouched and valid PANs redacted
+    expect(result.sanitizedText).toContain('1,ABCDE1234F,keep_unmodified');
+    expect(result.sanitizedText).toContain('2,[REDACTED],redact_pan');
+    expect(result.sanitizedText).toContain('3,BCDEF1234G,keep_unmodified');
+    expect(result.sanitizedText).toContain('4,[REDACTED],redact_pan');
+    expect(result.sanitizedText).toContain('5,ABCDE1234X,keep_unmodified');
+    expect(result.sanitizedText).toContain('6,[REDACTED],redact_pan');
+    expect(result.sanitizedText).toContain('7,PQRST1234L,keep_unmodified');
   });
 });
 
@@ -107,7 +168,7 @@ describe('File Validator & Exporter', () => {
       'my_report_1_sanitized.csv',
     );
 
-    const csvRes = analyzeAndSanitizeCsv('email,pan\nrahul@gmail.com,ABCDE1234F', 'FULL_MASK');
+    const csvRes = analyzeAndSanitizeCsv('email,pan\nrahul@gmail.com,ABCPK1234F', 'FULL_MASK');
     const report = buildAggregateAuditReport(
       csvRes,
       {
@@ -121,7 +182,7 @@ describe('File Validator & Exporter', () => {
     );
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain('rahul@gmail.com');
-    expect(serialized).not.toContain('ABCDE1234F');
+    expect(serialized).not.toContain('ABCPK1234F');
     expect(report.metrics.totalDetectedEntities).toBe(2);
   });
 });

@@ -127,7 +127,7 @@ describe('PrivacyGuard Acceptance Tests (Tests 1–10)', () => {
 
     // TEST 6: Upload TXT file
     const fileInput = screen.getByLabelText(/Upload TXT or CSV file/i) as HTMLInputElement;
-    const txtFile = new File(['Contact: dev@example.com\nPAN: ABCDE1234F'], 'ticket.txt', {
+    const txtFile = new File(['Contact: dev@example.com\nPAN: ABCPK1234F'], 'ticket.txt', {
       type: 'text/plain',
     });
     await user.upload(fileInput, txtFile);
@@ -145,7 +145,7 @@ describe('PrivacyGuard Acceptance Tests (Tests 1–10)', () => {
 
     // TEST 7: Upload CSV file with quoted commas and multiline fields
     const csvContent =
-      'customer,email,notes\r\n"Verma, Ananya",ananya@example.com,"Row 1: +91 9876543210\r\nRow 2: ABCDE1234F"';
+      'customer,email,notes\r\n"Verma, Ananya",ananya@example.com,"Row 1: +91 9876543210\r\nRow 2: ABCPK1234F"';
     const csvFile = new File([csvContent], 'customers.csv', { type: 'text/csv' });
     await user.upload(fileInput, csvFile);
 

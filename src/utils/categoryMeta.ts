@@ -41,7 +41,7 @@ export const CATEGORY_META: Record<PiiCategory, CategoryDisplayInfo> = {
   PAN: {
     label: 'Indian PAN',
     shortTag: 'PAN',
-    description: 'Permanent Account Number [A-Z]{5}[0-9]{4}[A-Z]',
+    description: 'Permanent Account Number [A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z]',
     badgeClass: 'bg-blue-950/70 text-blue-300 border-blue-700/60',
     highlightClass: 'bg-blue-950/70 text-blue-200 border-b-2 border-blue-400',
     selectedHighlightClass: 'bg-blue-500/30 text-white ring-2 ring-blue-300',

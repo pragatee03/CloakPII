@@ -63,9 +63,9 @@ describe('Security Regression Suite', () => {
 
     const p = new Pseudonymizer();
     p.getPlaceholder('EMAIL', 'secret@domain.com');
-    p.getPlaceholder('PAN', 'ABCDE1234F');
+    p.getPlaceholder('PAN', 'ABCPK1234F');
     expect(JSON.stringify(p)).not.toContain('secret@domain.com');
-    expect(JSON.stringify(p)).not.toContain('ABCDE1234F');
+    expect(JSON.stringify(p)).not.toContain('ABCPK1234F');
     expect(Object.keys(p)).toEqual([]);
 
     const csvRes = analyzeAndSanitizeCsv('email\nsecret@domain.com', 'PSEUDONYMIZE', {

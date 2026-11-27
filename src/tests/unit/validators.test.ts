@@ -132,10 +132,25 @@ describe('Validators: Email, Indian Phone, Indian PAN', () => {
     expect(validateIndianPhone('9876543210123').isValid).toBe(false);
   });
 
-  it('validates Indian PAN format', () => {
-    expect(validateIndianPan('ABCDE1234F').isValid).toBe(true);
-    expect(validateIndianPan('ABCPK9999Z').isValid).toBe(true);
-    expect(validateIndianPan('abcde1234f').isValid).toBe(false);
-    expect(validateIndianPan('ABCD12345F').isValid).toBe(false);
+  it('validates Indian PAN format and enforces 4th-character entity holder code', () => {
+    // 7 user-specified test cases:
+    expect(validateIndianPan('ABCDE1234F').isValid).toBe(false); // Invalid fourth-character code 'D'
+    expect(validateIndianPan('FGHPE1234K').isValid).toBe(true);  // Structurally valid ('P')
+    expect(validateIndianPan('BCDEF1234G').isValid).toBe(false); // Invalid fourth-character code 'E'
+    expect(validateIndianPan('JKLPA6789D').isValid).toBe(true);  // Structurally valid ('P')
+    expect(validateIndianPan('ABCDE1234X').isValid).toBe(false); // Invalid fourth-character code 'D'
+    expect(validateIndianPan('LMNPA4567Q').isValid).toBe(true);  // Structurally valid ('P')
+    expect(validateIndianPan('PQRST1234L').isValid).toBe(false); // Invalid fourth-character code 'S'
+
+    // Additional valid entity codes:
+    expect(validateIndianPan('ABCPK9999Z').isValid).toBe(true);  // 'P'
+    expect(validateIndianPan('AAACA1234M').isValid).toBe(true);  // 'C' (Company)
+    expect(validateIndianPan('AAATA1234M').isValid).toBe(true);  // 'T' (Trust)
+    expect(validateIndianPan('AAAGA1234M').isValid).toBe(true);  // 'G' (Government)
+
+    // Structural length / character rejects:
+    expect(validateIndianPan('abcde1234f').isValid).toBe(false); // Lowercase
+    expect(validateIndianPan('ABCD12345F').isValid).toBe(false); // 5 digits
+    expect(validateIndianPan('ABCDE12345').isValid).toBe(false); // No final letter
   });
 });
